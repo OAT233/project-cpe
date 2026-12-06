@@ -1,78 +1,296 @@
 /*
- * @Author: 1orz cloudorzi@gmail.com
- * @Date: 2025-11-22 10:30:41
- * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:45:16
- * @FilePath: /udx710-backend/frontend/src/index.css
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
+ * Modified 2026-12-06: PRTS operational terminal design system tokens & global styles (GPLv3).
  */
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
+  /* ---- 40 Exact Colors from DESIGN.md (Arknights Operational Client) ---- */
+  --c-primary: #0098DC;
+  --c-on-primary: #FEFEFE;
+  --c-canvas: #000000;
+  --c-ink: #FEFEFE;
+  --c-ink-pure: #FFFFFF;
+  --c-panel: #313131;
+  --c-panel-deep: #1B1B1B;
+  --c-surface-2: #242424;
+  --c-surface-3: #202020;
+  --c-surface-4: #434343;
+  --c-surface-5: #4B4B4B;
+  --c-surface-6: #535353;
+  --c-surface-raised: #303030;
+  --c-hairline: #555555;
+  --c-ink-disabled: #898989;
+  --c-ink-muted: #707070;
+  --c-ink-soft: #626262;
+  --c-ink-light-1: #D2D2D2;
+  --c-ink-light-2: #E5E5E5;
+  --c-ink-light-3: #F4F4F4;
+  --c-brand-yellow: #FED800;
+  --c-brand-yellow-light: #FFD704;
+  --c-confirm-gold: #E8C400;
+  --c-star: #FEDC01;
+  --c-currency-blue: #22BBFE;
+  --c-deep-blue: #0074A9;
+  --c-upgrade-orange: #FE7800;
+  --c-upgrade-orange-deep: #FE6800;
+  --c-danger-red: #EC3140;
+  --c-danger-red-deep: #C82A36;
+  --c-danger-void: #A40000;
+  --c-accent-violet: #A67DFE;
+  --c-accent-green: #7EA403;
+  --c-rarity-1: #FEFEFE;
+  --c-rarity-2: #DCE535;
+  --c-rarity-3: #00B1FE;
+  --c-rarity-4: #D4B9C1;
+  --c-rarity-5: #FED879;
+  --c-rarity-6: #FE7200;
+  --c-elite-surface: #141516;
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
+  /* ---- Active Surface Aliases (Default: Dark PRTS Client) ---- */
+  --bg-canvas: #000000;
+  --bg-panel: #313131;
+  --bg-panel-deep: #1B1B1B;
+  --bg-surface-2: #242424;
+  --bg-surface-3: #202020;
+  --bg-track: #434343;
+  --fg-ink: #FEFEFE;
+  --fg-secondary: #D2D2D2;
+  --fg-muted: #898989;
+  --border-hairline: #555555;
+  --border-subtle: #434343;
+  --bg-scope-screen: #141516;
+  --border-scope-grid: #383838;
+  --fg-telemetry-amber: #FED800;
+  --fg-telemetry-lime: #DCE535;
+  --fg-telemetry-cyan: #22BBFE;
+  --fg-tier-6: #FE7200;
+  --fg-tier-5: #FED879;
+  --fg-tier-3: #00B1FE;
+  --fg-tier-2: #DCE535;
+  --fg-tier-1: #EC3140;
+  --scrollbar-thumb: #626262;
+  --scrollbar-track: #1B1B1B;
 
+  /* ---- Three-Voice Font Stack ---- */
+  --f-display: 'Archivo', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  --f-tech: 'Barlow', 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  --f-cjk: 'Noto Sans SC', 'Source Han Sans CN', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+
+  /* ---- Optical Glyph Sizes & Container Box Heights (0.55–0.65x Ratio) ---- */
+  --fs-display: 72px;
+  --fs-headline: 32px;
+  --fs-title: 24px;
+  --fs-numeric: 20px;
+  --fs-row-title: 18px;
+  --fs-body: 16px;
+  --fs-body-sm: 13px;
+  --fs-label: 13px;
+  --fs-caption: 11px;
+
+  --bh-row: 30px;
+  --bh-title: 40px;
+  --bh-control: 50px;
+
+  /* ---- Nine-Slice Signature Radii (Rounded Top, Square Bottom) ---- */
+  --r-none: 0px;
+  --r-xs: 3px;
+  --r-sm: 5px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-slice-sm: 5px 5px 0px 0px;
+  --r-slice-md: 10px 10px 0px 0px;
+
+  /* ---- 2px / 5px / 10px Lattice ---- */
+  --s-unit: 2px;
+  --s-xxs: 5px;
+  --s-xs: 10px;
+  --s-sm: 20px;
+  --s-md: 30px;
+  --s-lg: 40px;
+  --s-xl: 50px;
+
+  color-scheme: dark;
+  accent-color: var(--c-primary);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
+:root[data-theme='light'] {
+  --bg-canvas: #EBEBEB;
+  --bg-panel: #FFFFFF;
+  --bg-panel-deep: #DEDEDE;
+  --bg-surface-2: #F4F4F4;
+  --bg-surface-3: #E5E5E5;
+  --bg-track: #D2D2D2;
+  --fg-ink: #1B1B1B;
+  --fg-secondary: #434343;
+  --fg-muted: #626262;
+  --border-hairline: #B8B8B8;
+  --border-subtle: #D2D2D2;
+  --bg-scope-screen: #1B1B1B;
+  --border-scope-grid: #383838;
+  --fg-telemetry-amber: #8A5200;
+  --fg-telemetry-lime: #436600;
+  --fg-telemetry-cyan: #006296;
+  --fg-tier-6: #B54600;
+  --fg-tier-5: #8A5200;
+  --fg-tier-3: #006296;
+  --fg-tier-2: #436600;
+  --fg-tier-1: #B81D2A;
+  --scrollbar-thumb: #898989;
+  --scrollbar-track: #E5E5E5;
+  color-scheme: light;
 }
 
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
+  padding: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--fg-ink);
+  font-family: var(--f-cjk);
+  font-size: 16px;
+  line-height: 1.4;
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+code,
+pre,
+.tabular-nums {
+  font-family: var(--f-tech);
+  font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
+/* Accessible visually-hidden utility (reveals skip-link on focus) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  z-index: 2000;
+  padding: 6px 14px;
+  background: var(--c-confirm-gold);
+  color: #000000;
+  font-weight: 700;
+  text-decoration: none;
+  border: 2px solid #000000;
+}
+
+/* High-contrast keyboard focus ring */
+:where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--c-brand-yellow);
+  outline-offset: 2px;
+}
+
+/* Offset Backing Plate (mechanical thickness without drop shadows; never nest) */
+.ak-plate-offset {
+  position: relative;
+  z-index: 1;
+}
+
+.ak-plate-offset::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  right: -4px;
+  bottom: -4px;
+  background-color: var(--bg-panel-deep);
+  border: 1px solid var(--border-subtle);
+  border-right: 2px solid var(--c-primary);
+  border-bottom: 2px solid var(--c-surface-6);
+  border-radius: var(--r-slice-md);
+  z-index: -1;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .ak-plate-offset::after {
+    top: 3px;
+    left: 0;
+    right: 0;
+    bottom: -3px;
   }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
+}
+
+/* Subtle tactical blueprint grid background for main viewport */
+.ak-tactical-grid {
+  background-image:
+    linear-gradient(to right, rgba(85, 85, 85, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(85, 85, 85, 0.12) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Horizontal scrollable tab strip with scrollability affordance */
+.ak-tab-scroller {
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+}
+
+.ak-tab-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

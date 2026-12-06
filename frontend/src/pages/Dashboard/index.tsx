@@ -2,22 +2,22 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 10:22:12
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:42
+ * @LastEditTime: 2026-12-06 13:06:00
  * @FilePath: /udx710-backend/frontend/src/pages/Dashboard/index.tsx
- * @Description:
+ * @Description: PRTS Link Overview Dashboard (Modified 2026-12-06: asymmetric 3+2+2+1 grid, RF scope, one-click cell lock)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { Box, LinearProgress } from '@mui/material'
+import { Box, LinearProgress, Snackbar, Alert } from '@mui/material'
 import Grid from '@mui/material/Grid'
 import { useRefreshInterval } from '@/contexts/RefreshContext'
 import ErrorSnackbar from '@/components/ErrorSnackbar'
 import { useDashboardData } from './hooks/useDashboardData'
 import {
   StatusOverview,
-  QuickControls,
   SystemResources,
   NetworkSpeed,
+  RfSignalScope,
   ConnectionStatus,
   SimCardInfo,
   TemperatureMonitor,
@@ -27,71 +27,106 @@ import {
 
 export default function Dashboard() {
   const { refreshInterval, refreshKey } = useRefreshInterval()
-  const { initialLoading, error, setError, data, actions } = useDashboardData(refreshInterval, refreshKey)
+  const {
+    initialLoading,
+    error,
+    setError,
+    notice,
+    setNotice,
+    lockingCellKey,
+    unlockingCells,
+    data,
+    actions,
+  } = useDashboardData(refreshInterval, refreshKey)
 
   return (
     <Box>
       <ErrorSnackbar error={error} onClose={() => setError(null)} />
+      {notice && (
+        <Snackbar
+          open
+          autoHideDuration={2600}
+          onClose={() => setNotice(null)}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="success" variant="filled" onClose={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        </Snackbar>
+      )}
 
       {initialLoading && (
-        <Box sx={{ mb: 2 }}>
-          <LinearProgress sx={{ height: 3, borderRadius: 999 }} />
+        <Box sx={{ mb: 1.5 }}>
+          <LinearProgress />
         </Box>
       )}
 
-      {/* 顶部状态概览 */}
+      {/* Flagship Link Telemetry Strip + Tactical State Switches */}
       <StatusOverview
+        loading={initialLoading}
         deviceInfo={data.deviceInfo}
         networkInfo={data.networkInfo}
         cellsInfo={data.cellsInfo}
+        dataStatus={data.dataStatus}
         airplaneMode={data.airplaneMode}
         imsStatus={data.imsStatus}
         roaming={data.roaming}
+        onToggleData={() => void actions.toggleData()}
+        onToggleRoaming={() => void actions.toggleRoaming()}
+        onToggleAirplaneMode={() => void actions.toggleAirplaneMode()}
       />
 
-      {/* 主体内容区，PC 端采用多列布局 */}
       <Grid container spacing={2}>
-        {/* 第一行：快捷控制、连接状态、SIM 信息、系统资源 */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <QuickControls
-            dataStatus={data.dataStatus}
-            airplaneMode={data.airplaneMode}
-            roaming={data.roaming}
-            onToggleData={() => void actions.toggleData()}
-            onToggleAirplaneMode={() => void actions.toggleAirplaneMode()}
-            onToggleRoaming={() => void actions.toggleRoaming()}
+        {/* Row 1: 3 spacious tactical cards (eliminates 4-column label wrapping) */}
+        <Grid size={{ xs: 12, md: 4 }}>
+          <ConnectionStatus
+            loading={initialLoading}
+            qosInfo={data.qosInfo}
+            connectivity={data.connectivity}
           />
         </Grid>
 
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <ConnectionStatus qosInfo={data.qosInfo} connectivity={data.connectivity} />
-        </Grid>
-
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <SimCardInfo simInfo={data.simInfo} />
-        </Grid>
-
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <SystemResources systemStats={data.systemStats} />
-        </Grid>
-
-        {/* 第二行：实时网速、温度监控 */}
-        <Grid size={{ xs: 12, md: 8 }}>
-          <NetworkSpeed systemStats={data.systemStats} speedHistory={data.speedHistory} />
+        <Grid size={{ xs: 12, md: 4 }}>
+          <SimCardInfo loading={initialLoading} simInfo={data.simInfo} />
         </Grid>
 
         <Grid size={{ xs: 12, md: 4 }}>
-          <TemperatureMonitor systemStats={data.systemStats} />
+          <SystemResources loading={initialLoading} systemStats={data.systemStats} />
         </Grid>
 
-        {/* 第三行：小区信息（全宽） */}
-        <Grid size={12}>
-          <CellInfo cellsInfo={data.cellsInfo} />
+        {/* Row 2: Dual Real-Time Oscilloscopes (5G RF RSRP/SINR + Interface Throughput) */}
+        <Grid size={{ xs: 12, lg: 6 }}>
+          <RfSignalScope rfHistory={data.rfHistory} />
         </Grid>
 
-        {/* 第四行：设备信息（全宽） */}
+        <Grid size={{ xs: 12, lg: 6 }}>
+          <NetworkSpeed systemStats={data.systemStats} speedHistory={data.speedHistory} />
+        </Grid>
+
+        {/* Row 3: Sector Cell Matrix (with one-click Cell Lock) + Readable Thermal Array */}
+        <Grid size={{ xs: 12, lg: 8 }}>
+          <CellInfo
+            loading={initialLoading}
+            cellsInfo={data.cellsInfo}
+            cellLockStatus={data.cellLockStatus}
+            lockingCellKey={lockingCellKey}
+            unlockingCells={unlockingCells}
+            onLockCell={(tech, arfcn, pci) => void actions.lockCell(tech, arfcn, pci)}
+            onUnlockAllCells={() => void actions.unlockAllCells()}
+          />
+        </Grid>
+
+        <Grid size={{ xs: 12, lg: 4 }}>
+          <TemperatureMonitor loading={initialLoading} systemStats={data.systemStats} />
+        </Grid>
+
+        {/* Row 4: Hardware Nameplate */}
         <Grid size={12}>
-          <DeviceInfoCard deviceInfo={data.deviceInfo} systemStats={data.systemStats} />
+          <DeviceInfoCard
+            loading={initialLoading}
+            deviceInfo={data.deviceInfo}
+            systemStats={data.systemStats}
+          />
         </Grid>
       </Grid>
     </Box>

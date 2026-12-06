@@ -2,11 +2,11 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 09:19:05
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:54
+ * @LastEditTime: 2026-12-06 13:08:00
  * @FilePath: /udx710-backend/frontend/src/pages/DeviceInfo.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS Terminal Dossier page (Modified 2026-12-06: equal-height 2x2 grid, translated PIN/slot values)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
 import { useEffect, useState } from 'react'
 import {
@@ -20,13 +20,14 @@ import {
   TableCell,
   TableContainer,
   TableRow,
-  Chip,
-  CircularProgress,
+  LinearProgress,
   Button,
   Tooltip,
   Snackbar,
   Alert,
   IconButton,
+  CircularProgress,
+  Stack,
 } from '@mui/material'
 import {
   PhoneAndroid,
@@ -35,26 +36,25 @@ import {
   Visibility,
   VisibilityOff,
   SwapHoriz,
+  Refresh,
 } from '@mui/icons-material'
 import Grid from '@mui/material/Grid'
 import { api } from '../api'
 import ErrorSnackbar from '../components/ErrorSnackbar'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS, formatPinStatus } from '../styles/prtsTokens'
 import type { DeviceInfo, SimInfo, SimSlotResponse, ImeisvResponse } from '../api/types'
 
 export default function DeviceInfoPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  // 每个功能块独立的敏感信息显示状态
   const [showDeviceId, setShowDeviceId] = useState(false)
   const [showSimInfo, setShowSimInfo] = useState(false)
-  
-  // 设备信息（包含 online, powered, manufacturer, model）
+
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null)
-  // SIM 信息（包含所有 SIM 相关数据）
   const [simInfo, setSimInfo] = useState<SimInfo | null>(null)
-  
-  // 扩展状态
   const [imeisv, setImeisv] = useState<ImeisvResponse | null>(null)
   const [simSlot, setSimSlot] = useState<SimSlotResponse | null>(null)
   const [switchingSlot, setSwitchingSlot] = useState(false)
@@ -62,17 +62,16 @@ export default function DeviceInfoPage() {
   const loadData = async () => {
     setLoading(true)
     setError(null)
-    
+
     try {
       const [deviceRes, simRes] = await Promise.all([
         api.getDeviceInfo(),
         api.getSimInfo(),
       ])
-      
+
       if (deviceRes.data) setDeviceInfo(deviceRes.data)
       if (simRes.data) setSimInfo(simRes.data)
 
-      // 加载扩展数据
       try {
         const [imeisvRes, simSlotRes] = await Promise.all([
           api.getImeisv(),
@@ -90,10 +89,6 @@ export default function DeviceInfoPage() {
     }
   }
 
-  const handleSwitchSimSlot = () => {
-    void switchSimSlot()
-  }
-
   const switchSimSlot = async () => {
     if (!simSlot) return
     const targetSlot = simSlot.active_slot === 1 ? 2 : 1
@@ -101,10 +96,10 @@ export default function DeviceInfoPage() {
     try {
       const res = await api.switchSimSlot(targetSlot)
       if (res.status === 'ok') {
-        setSuccess(`正在切换到卡槽 ${targetSlot}...`)
-        setTimeout(loadData, 2000)
+        setSuccess(`已下发切卡指令，正在切换至卡槽 ${targetSlot}...`)
+        setTimeout(() => void loadData(), 2000)
       } else {
-        setError(res.message || '切换失败')
+        setError(res.message || '切换卡槽失败')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -113,11 +108,10 @@ export default function DeviceInfoPage() {
     }
   }
 
-  // 根据不同功能块返回对应的敏感信息样式
   const getSensitiveStyle = (show: boolean) => ({
     filter: show ? 'none' : 'blur(5px)',
-    transition: 'filter 0.3s ease',
-    userSelect: show ? 'auto' : 'none',
+    transition: 'filter 0.2s ease',
+    userSelect: show ? ('auto' as const) : ('none' as const),
     cursor: show ? 'text' : 'default',
   })
 
@@ -125,30 +119,35 @@ export default function DeviceInfoPage() {
     void loadData()
   }, [])
 
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    )
-  }
-
   return (
     <Box>
-      {/* 页面标题 */}
-      <Box mb={3}>
-        <Typography variant="h4" gutterBottom fontWeight={600}>
-          设备信息
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          查看设备详细参数和配置
-        </Typography>
-      </Box>
-      {/* 错误和成功提示 Snackbar */}
+      <PageHeader
+        sectorCode="02 // TERMINAL DOSSIER"
+        title="设备信息"
+        subtitle="基带模组铭牌、SIM 识别参数与物理双卡槽切换"
+        actions={
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<Refresh fontSize="small" />}
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            刷新档案
+          </Button>
+        }
+      />
+
+      {loading && (
+        <Box sx={{ mb: 2 }}>
+          <LinearProgress />
+        </Box>
+      )}
+
       <ErrorSnackbar error={error} onClose={() => setError(null)} />
       {success && (
         <Snackbar
-          open={true}
+          open
           autoHideDuration={3000}
           onClose={() => setSuccess(null)}
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
@@ -158,49 +157,55 @@ export default function DeviceInfoPage() {
           </Alert>
         </Snackbar>
       )}
-      <Grid container spacing={3}>
-        {/* Modem 基础信息 */}
+
+      <Grid container spacing={2.5} alignItems="stretch">
+        {/* Card 1: Modem Status */}
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%' }}>
             <CardHeader
-              avatar={<PhoneAndroid color="primary" />}
-              title="设备状态"
-              titleTypographyProps={{ variant: 'h6' }}
+              avatar={<PhoneAndroid sx={{ color: AK_COLORS.primary }} />}
+              title="调制解调器状态"
             />
             <CardContent>
               <TableContainer>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell component="th" width="40%">在线状态</TableCell>
+                      <TableCell component="th" scope="row" width="38%">射频在线状态</TableCell>
                       <TableCell>
-                        <Chip
-                          label={deviceInfo?.online ? '在线' : '离线'}
-                          color={deviceInfo?.online ? 'success' : 'error'}
-                          size="small"
+                        <StatusBadge
+                          label={deviceInfo?.online ? '射频在线' : '离线静默'}
+                          tone={deviceInfo?.online ? 'on' : 'danger'}
+                          mono={false}
                         />
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">制造商</TableCell>
-                      <TableCell>{deviceInfo?.manufacturer || 'N/A'}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell component="th">型号</TableCell>
-                      <TableCell>{deviceInfo?.model || 'N/A'}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell component="th">固件版本</TableCell>
-                      <TableCell>{deviceInfo?.revision || 'N/A'}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell component="th">电源状态</TableCell>
+                      <TableCell component="th" scope="row">电源供电状态</TableCell>
                       <TableCell>
-                        <Chip
-                          label={deviceInfo?.powered ? '已开启' : '已关闭'}
-                          color={deviceInfo?.powered ? 'success' : 'default'}
-                          size="small"
+                        <StatusBadge
+                          label={deviceInfo?.powered ? '已上电' : '已断电'}
+                          tone={deviceInfo?.powered ? 'selected' : 'off'}
+                          mono={false}
                         />
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell component="th" scope="row">基带制造商</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>
+                        {deviceInfo?.manufacturer || '—'}
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell component="th" scope="row">模组型号</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>
+                        {deviceInfo?.model || '—'}
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell component="th" scope="row">基带固件修订</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>
+                        {deviceInfo?.revision || '—'}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -210,21 +215,21 @@ export default function DeviceInfoPage() {
           </Card>
         </Grid>
 
-        {/* 设备标识信息 */}
+        {/* Card 2: Hardware Identifiers */}
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%' }}>
             <CardHeader
-              avatar={<Tag color="primary" />}
-              title="设备标识"
-              titleTypographyProps={{ variant: 'h6' }}
+              avatar={<Tag sx={{ color: AK_COLORS.primary }} />}
+              title="硬件与网络唯一标识"
               action={
-                <Tooltip title={showDeviceId ? '隐藏敏感信息' : '显示完整信息'}>
+                <Tooltip title={showDeviceId ? '隐藏敏感串号' : '显示完整串号'}>
                   <IconButton
                     size="small"
+                    aria-label={showDeviceId ? '隐藏设备敏感标识' : '显示设备敏感标识'}
                     onClick={() => setShowDeviceId(!showDeviceId)}
-                    color="primary"
+                    sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
                   >
-                    {showDeviceId ? <VisibilityOff /> : <Visibility />}
+                    {showDeviceId ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
                   </IconButton>
                 </Tooltip>
               }
@@ -234,45 +239,49 @@ export default function DeviceInfoPage() {
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell component="th" width="40%">IMEI</TableCell>
-                      <TableCell 
-                        sx={{ 
-                          fontFamily: 'monospace', 
+                      <TableCell component="th" scope="row" width="38%">IMEI</TableCell>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
                           fontSize: '0.9rem',
-                          ...getSensitiveStyle(showDeviceId)
+                          fontWeight: 600,
+                          ...(deviceInfo?.imei ? getSensitiveStyle(showDeviceId) : {}),
                         }}
                       >
-                        {deviceInfo?.imei || 'N/A'}
+                        {deviceInfo?.imei || '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">IMEISV (软件版本)</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.9rem' }}>
-                        {imeisv?.software_version_number || 'N/A'}
+                      <TableCell component="th" scope="row">IMEISV (软件序列)</TableCell>
+                      <TableCell className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.9rem' }}>
+                        {imeisv?.software_version_number || '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">ICCID</TableCell>
-                      <TableCell 
-                        sx={{ 
-                          fontFamily: 'monospace', 
+                      <TableCell component="th" scope="row">ICCID</TableCell>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
                           fontSize: '0.9rem',
-                          ...getSensitiveStyle(showDeviceId)
+                          ...(simInfo?.iccid ? getSensitiveStyle(showDeviceId) : {}),
                         }}
                       >
-                        {simInfo?.iccid || 'N/A'}
+                        {simInfo?.iccid || '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">IMSI</TableCell>
-                      <TableCell 
-                        sx={{ 
-                          fontFamily: 'monospace', 
+                      <TableCell component="th" scope="row">IMSI</TableCell>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
                           fontSize: '0.9rem',
-                          ...getSensitiveStyle(showDeviceId)
+                          ...(simInfo?.imsi ? getSensitiveStyle(showDeviceId) : {}),
                         }}
                       >
-                        {simInfo?.imsi || 'N/A'}
+                        {simInfo?.imsi || '—'}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -282,21 +291,21 @@ export default function DeviceInfoPage() {
           </Card>
         </Grid>
 
-        {/* SIM 卡完整信息 */}
+        {/* Card 3: SIM Detailed Profile */}
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%' }}>
             <CardHeader
-              avatar={<SimCard color="primary" />}
-              title="SIM 卡信息"
-              titleTypographyProps={{ variant: 'h6' }}
+              avatar={<SimCard sx={{ color: AK_COLORS.primary }} />}
+              title="SIM 签约详情"
               action={
-                <Tooltip title={showSimInfo ? '隐藏敏感信息' : '显示完整信息'}>
+                <Tooltip title={showSimInfo ? '隐藏号码信息' : '显示号码信息'}>
                   <IconButton
                     size="small"
+                    aria-label={showSimInfo ? '隐藏 SIM 号码' : '显示 SIM 号码'}
                     onClick={() => setShowSimInfo(!showSimInfo)}
-                    color="primary"
+                    sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
                   >
-                    {showSimInfo ? <VisibilityOff /> : <Visibility />}
+                    {showSimInfo ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
                   </IconButton>
                 </Tooltip>
               }
@@ -306,55 +315,63 @@ export default function DeviceInfoPage() {
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell component="th" width="40%">SIM 卡状态</TableCell>
+                      <TableCell component="th" scope="row" width="38%">在位检测</TableCell>
                       <TableCell>
-                        <Chip
-                          label={simInfo?.present ? '已插入' : '未插入'}
-                          color={simInfo?.present ? 'success' : 'error'}
-                          size="small"
+                        <StatusBadge
+                          label={simInfo?.present ? '在位正常' : '未检出卡'}
+                          tone={simInfo?.present ? 'on' : 'danger'}
+                          mono={false}
                         />
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">PIN 状态</TableCell>
-                      <TableCell>{simInfo?.pin_required || 'N/A'}</TableCell>
+                      <TableCell component="th" scope="row">PIN 保护状态</TableCell>
+                      <TableCell>{formatPinStatus(simInfo?.pin_required)}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">手机号码</TableCell>
-                      <TableCell 
-                        sx={{ 
-                          fontFamily: 'monospace', 
+                      <TableCell component="th" scope="row">本机号码</TableCell>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
                           fontSize: '0.9rem',
-                          ...getSensitiveStyle(showSimInfo)
+                          ...(simInfo?.phone_numbers?.length ? getSensitiveStyle(showSimInfo) : {}),
                         }}
                       >
-                        {simInfo?.phone_numbers?.join(', ') || 'N/A'}
+                        {simInfo?.phone_numbers?.length ? simInfo.phone_numbers.join(', ') : '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">MCC / MNC</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.9rem' }}>
-                        {simInfo?.mcc || 'N/A'} / {simInfo?.mnc || 'N/A'}
+                      <TableCell component="th" scope="row">归属网络 (MCC-MNC)</TableCell>
+                      <TableCell className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.9rem' }}>
+                        {simInfo?.mcc && simInfo?.mnc ? `${simInfo.mcc}-${simInfo.mnc}` : '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">短信中心号码</TableCell>
-                      <TableCell 
-                        sx={{ 
-                          fontFamily: 'monospace', 
+                      <TableCell component="th" scope="row">短信中心 (SMSC)</TableCell>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
                           fontSize: '0.9rem',
-                          ...getSensitiveStyle(showSimInfo)
+                          ...(simInfo?.sms_center ? getSensitiveStyle(showSimInfo) : {}),
                         }}
                       >
-                        {simInfo?.sms_center || 'N/A'}
+                        {simInfo?.sms_center || '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">首选语言</TableCell>
+                      <TableCell component="th" scope="row">卡内语言偏好</TableCell>
                       <TableCell>
-                        {simInfo?.preferred_languages?.map((lang: string) => (
-                          <Chip key={lang} label={lang.toUpperCase()} size="small" sx={{ mr: 0.5 }} />
-                        )) || 'N/A'}
+                        {simInfo?.preferred_languages && simInfo.preferred_languages.length > 0 ? (
+                          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                            {simInfo.preferred_languages.map((lang) => (
+                              <StatusBadge key={lang} label={lang.toUpperCase()} tone="normal" showDot={false} />
+                            ))}
+                          </Stack>
+                        ) : (
+                          '—'
+                        )}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -364,47 +381,67 @@ export default function DeviceInfoPage() {
           </Card>
         </Grid>
 
-        {/* SIM 卡槽管理 */}
+        {/* Card 4: Dual SIM Slot Router */}
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <CardHeader
-              avatar={<SwapHoriz color="primary" />}
-              title="SIM 卡槽"
-              titleTypographyProps={{ variant: 'h6' }}
+              avatar={<SwapHoriz sx={{ color: AK_COLORS.primary }} />}
+              title="物理双卡槽通道"
             />
-            <CardContent>
-              <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
+            <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 2 }}>
+              <Box
+                sx={{
+                  p: 2,
+                  bgcolor: 'var(--bg-surface-2)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '3px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 2,
+                }}
+              >
                 <Box>
-                  <Typography variant="body1">
-                    当前卡槽: <Chip 
-                      label={simSlot?.active_slot ? `卡槽 ${simSlot.active_slot}` : '未知'} 
-                      color="primary" 
-                      size="small" 
-                    />
+                  <Typography variant="caption" color="text.secondary" display="block" mb={0.75}>
+                    当前激活卡槽通道
                   </Typography>
-                  {simSlot?.raw_value && (
-                    <Typography variant="caption" color="text.secondary">
-                      原始值: {simSlot.raw_value}
-                    </Typography>
-                  )}
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <StatusBadge
+                      label={simSlot?.active_slot ? `SLOT 0${simSlot.active_slot} · 卡槽 ${simSlot.active_slot}` : '未知卡槽'}
+                      tone="selected"
+                    />
+                    {simSlot?.raw_value !== undefined && (
+                      <Typography
+                        variant="caption"
+                        sx={{ fontFamily: AK_FONTS.tech, color: 'text.disabled' }}
+                      >
+                        REG: 0x{Number(simSlot.raw_value).toString(16).toUpperCase()} ({simSlot.raw_value})
+                      </Typography>
+                    )}
+                  </Stack>
                 </Box>
+
                 <Button
-                  variant="outlined"
-                  startIcon={<SwapHoriz />}
-                  onClick={() => handleSwitchSimSlot()}
+                  variant="contained"
+                  color="warning"
+                  startIcon={switchingSlot ? <CircularProgress size={16} color="inherit" /> : <SwapHoriz />}
+                  onClick={() => void switchSimSlot()}
                   disabled={switchingSlot || !simSlot}
                 >
-                  {switchingSlot ? <CircularProgress size={20} /> : `切换到卡槽 ${simSlot?.active_slot === 1 ? 2 : 1}`}
+                  {switchingSlot
+                    ? '切换中...'
+                    : `切换至卡槽 ${simSlot?.active_slot === 1 ? 2 : 1}`}
                 </Button>
               </Box>
-              <Alert severity="info" variant="outlined">
-                切换 SIM 卡槽后，设备可能需要重新注册网络。
+
+              <Alert severity="info">
+                切换物理 SIM 卡槽会触发基带重新搜网与鉴权，期间蜂窝数据连接将短暂中断约 5–15 秒。
               </Alert>
             </CardContent>
           </Card>
         </Grid>
-
       </Grid>
     </Box>
-  );
+  )
 }

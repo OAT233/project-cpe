@@ -2,138 +2,281 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 10:16:39
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:31
+ * @LastEditTime: 2026-12-06 13:00:00
  * @FilePath: /udx710-backend/frontend/src/pages/Dashboard/components/StatusOverview.tsx
- * @Description:
+ * @Description: PRTS link telemetry hero bar with integrated tactical state switches (GPLv3)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { Box, Chip, Typography, Paper, useTheme, type Theme } from '@mui/material'
-import { alpha } from '@/utils/theme'
-import {
-  SignalCellularAlt,
-  WifiTethering,
-  Router,
-  PowerSettingsNew,
-  FlightTakeoff,
-  TravelExplore,
-} from '@mui/icons-material'
-import { formatCarrierName, getCarrierColor, getCarrierLogo } from '@/utils/carriers'
-import { getSignalColor } from '../utils'
-import type { DeviceInfo, NetworkInfo, CellsResponse, AirplaneModeResponse, ImsStatusResponse, RoamingResponse } from '@/api/types'
+import { Box, Typography, Paper, Switch } from '@mui/material'
+import { SignalCellularAlt, NetworkCheck, TravelExplore, FlightTakeoff } from '@mui/icons-material'
+import { formatCarrierName, getCarrierLogo } from '@/utils/carriers'
+import { StatusBadge } from '@/components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '@/styles/prtsTokens'
+import type {
+  DeviceInfo,
+  NetworkInfo,
+  CellsResponse,
+  AirplaneModeResponse,
+  ImsStatusResponse,
+  RoamingResponse,
+} from '@/api/types'
 
 interface StatusOverviewProps {
+  loading?: boolean
   deviceInfo: DeviceInfo | null
   networkInfo: NetworkInfo | null
   cellsInfo: CellsResponse | null
+  dataStatus: boolean | null
   airplaneMode: AirplaneModeResponse | null
   imsStatus: ImsStatusResponse | null
   roaming?: RoamingResponse | null
+  onToggleData: () => void
+  onToggleRoaming: () => void
+  onToggleAirplaneMode: () => void
 }
 
 export function StatusOverview({
+  loading = false,
   deviceInfo,
   networkInfo,
   cellsInfo,
+  dataStatus,
   airplaneMode,
   imsStatus,
   roaming,
+  onToggleData,
+  onToggleRoaming,
+  onToggleAirplaneMode,
 }: StatusOverviewProps) {
-  const theme = useTheme<Theme>()
-
   const networkTech = (() => {
     if (cellsInfo?.serving_cell?.tech) {
-      return cellsInfo.serving_cell.tech.toUpperCase()
+      const t = cellsInfo.serving_cell.tech.toUpperCase()
+      return t === 'NR' ? '5G NR' : t
     }
     if (networkInfo?.technology_preference) {
-      if (networkInfo.technology_preference.includes('NR')) return '5G'
-      if (networkInfo.technology_preference.includes('LTE')) return 'LTE'
+      if (networkInfo.technology_preference.includes('NR')) return '5G NR'
+      if (networkInfo.technology_preference.includes('LTE')) return '4G LTE'
     }
-    return 'N/A'
+    return loading ? 'SYNC' : '—'
   })()
 
   const signalStrength = networkInfo?.signal_strength
-  const signalColor = signalStrength === undefined ? 'text.disabled' : `${getSignalColor(signalStrength)}.main`
-  const registrationLabel = !networkInfo
-    ? '加载中'
-    : networkInfo.registration_status === 'registered'
-      ? '已注册'
-      : networkInfo.registration_status === 'roaming'
-        ? '漫游'
-        : networkInfo.registration_status || '未注册'
-  const registrationColor = !networkInfo
-    ? 'default'
-    : networkInfo.registration_status === 'registered'
-      ? 'success'
-      : networkInfo.registration_status === 'roaming'
-        ? 'warning'
-        : 'default'
-  const modemLabel = !deviceInfo ? '加载中' : deviceInfo.online ? '已上线' : '已离线'
-  const modemColor = !deviceInfo ? 'default' : deviceInfo.online ? 'success' : 'error'
-  const carrierLabel = networkInfo ? formatCarrierName(networkInfo.mcc, networkInfo.mnc) : '载入中'
+  const carrierLabel = networkInfo
+    ? formatCarrierName(networkInfo.mcc, networkInfo.mnc)
+    : loading
+      ? '识别网络中...'
+      : '未知运营商'
   const carrierLogo = networkInfo ? getCarrierLogo(networkInfo.mcc, networkInfo.mnc) : null
+
+  const registrationMeta = (() => {
+    if (!networkInfo) return { label: '同步中', tone: 'normal' as const }
+    if (networkInfo.registration_status === 'registered') return { label: '驻留正常', tone: 'on' as const }
+    if (networkInfo.registration_status === 'roaming') return { label: '漫游驻留', tone: 'warning' as const }
+    return { label: networkInfo.registration_status || '未注册', tone: 'danger' as const }
+  })()
+
+  const modemMeta = (() => {
+    if (!deviceInfo) return { label: '基带同步中', tone: 'normal' as const }
+    return deviceInfo.online
+      ? { label: '射频在线', tone: 'selected' as const }
+      : { label: '射频静默', tone: 'off' as const }
+  })()
 
   return (
     <Paper
-      elevation={0}
+      className="ak-plate-offset"
       sx={{
-        p: 2,
-        mb: 2,
-        borderRadius: 2,
-        background: (() => {
-          const primaryMain = (theme.palette.primary as { main: string }).main
-          const secondaryMain = (theme.palette.secondary as { main: string }).main
-          return `linear-gradient(135deg, ${alpha(primaryMain, 0.08)} 0%, ${alpha(secondaryMain, 0.03)} 100%)`
-        })(),
-        border: (() => {
-          const primaryMain = (theme.palette.primary as { main: string }).main
-          return `1px solid ${alpha(primaryMain, 0.1)}`
-        })(),
+        p: { xs: 1.5, sm: 2 },
+        mb: 2.5,
+        bgcolor: 'var(--bg-panel)',
+        border: '1px solid var(--border-hairline)',
+        borderLeft: `4px solid ${AK_COLORS.primary}`,
+        borderRadius: '10px 10px 0 0',
       }}
     >
-      <Box display="flex" flexWrap="wrap" alignItems="center" gap={2}>
-        <Box display="flex" alignItems="center" gap={1.5}>
-          {carrierLogo ? (
-            <Box component="img" src={carrierLogo} alt={carrierLabel} sx={{ height: 32, width: 'auto', objectFit: 'contain' }} />
-          ) : (
-            <Chip
-              label={carrierLabel}
-              color={networkInfo ? getCarrierColor(networkInfo.mcc, networkInfo.mnc) : 'default'}
-              size="small"
-            />
-          )}
-          <Box display="flex" alignItems="center" gap={0.5}>
-            <SignalCellularAlt sx={{ fontSize: 24, color: signalColor }} />
-            <Typography variant="h6" fontWeight="bold" color={signalColor}>
-              {signalStrength === undefined ? '--' : `${signalStrength}%`}
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', lg: 'row' },
+          alignItems: { xs: 'stretch', lg: 'center' },
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
+        {/* Left: Carrier + Signal + Tactical Status Badges */}
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
+              px: 1.25,
+              height: 36,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+            }}
+          >
+            {carrierLogo && (
+              <Box
+                sx={{
+                  bgcolor: '#F4F4F4',
+                  px: 0.75,
+                  py: 0.25,
+                  borderRadius: '2px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                <Box
+                  component="img"
+                  src={carrierLogo}
+                  alt={carrierLabel}
+                  sx={{ height: 18, width: 'auto', objectFit: 'contain', display: 'block' }}
+                />
+              </Box>
+            )}
+            <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
+              {carrierLabel}
             </Typography>
           </Box>
+
+          {/* Signal % Readout */}
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.75,
+              px: 1.25,
+              height: 36,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderBottom: `2px solid ${AK_COLORS.brandYellow}`,
+              borderRadius: '3px',
+            }}
+          >
+            <SignalCellularAlt sx={{ fontSize: 18, color: AK_COLORS.brandYellow }} />
+            <Typography
+              className="tabular-nums"
+              sx={{
+                fontFamily: AK_FONTS.tech,
+                fontWeight: 700,
+                fontSize: '1.05rem',
+                color: 'var(--fg-ink)',
+              }}
+            >
+              {signalStrength === undefined ? '—' : `${signalStrength}%`}
+            </Typography>
+          </Box>
+
+          <StatusBadge
+            label={networkTech}
+            tone={networkTech.includes('5G') ? 'gold' : 'selected'}
+            showDot={false}
+          />
+          <StatusBadge label={registrationMeta.label} tone={registrationMeta.tone} mono={false} />
+          <StatusBadge label={modemMeta.label} tone={modemMeta.tone} mono={false} />
+
+          {imsStatus?.registered && <StatusBadge label="IMS / VoLTE" tone="selected" />}
+          {airplaneMode?.enabled && <StatusBadge label="飞行静默中" tone="locked" mono={false} />}
         </Box>
 
-        <Chip
-          icon={<WifiTethering />}
-          label={networkTech}
-          color={networkTech === '5G' || networkTech === 'NR' ? 'success' : networkTech === 'N/A' ? 'default' : 'primary'}
-          size="small"
-          sx={{ fontWeight: 'bold' }}
-        />
+        {/* Right: Integrated Tactical Control Switches (replaces cramped QuickControls card) */}
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+            pt: { xs: 1.25, lg: 0 },
+            borderTop: { xs: '1px solid var(--border-subtle)', lg: 'none' },
+          }}
+        >
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
+              height: 36,
+              px: 1.25,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+              flex: { xs: '1 1 auto', sm: '0 0 auto' },
+              justifyContent: 'space-between',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <NetworkCheck sx={{ fontSize: 16, color: dataStatus ? AK_COLORS.accentGreen : 'text.disabled' }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                数据链路
+              </Typography>
+            </Box>
+            <Switch
+              checked={dataStatus ?? false}
+              onChange={onToggleData}
+              disabled={dataStatus === null}
+              inputProps={{ 'aria-label': '切换移动数据链路' }}
+            />
+          </Box>
 
-        <Chip icon={<Router />} label={registrationLabel} color={registrationColor} variant="outlined" size="small" />
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
+              height: 36,
+              px: 1.25,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+              flex: { xs: '1 1 auto', sm: '0 0 auto' },
+              justifyContent: 'space-between',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <TravelExplore sx={{ fontSize: 16, color: roaming?.roaming_allowed ? AK_COLORS.currencyBlue : 'text.disabled' }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                数据漫游
+              </Typography>
+            </Box>
+            <Switch
+              checked={roaming?.roaming_allowed ?? false}
+              onChange={onToggleRoaming}
+              disabled={!roaming}
+              inputProps={{ 'aria-label': '切换数据漫游许可' }}
+            />
+          </Box>
 
-        {roaming?.is_roaming && (
-          <Chip
-            icon={<TravelExplore />}
-            label={roaming.roaming_allowed ? '数据漫游已开启' : '数据漫游已关闭'}
-            color={roaming.roaming_allowed ? 'info' : 'error'}
-            size="small"
-          />
-        )}
-
-        <Chip icon={<PowerSettingsNew />} label={modemLabel} color={modemColor} size="small" />
-
-        {imsStatus?.registered && <Chip label="VoLTE" color="info" size="small" variant="outlined" />}
-
-        {airplaneMode?.enabled && <Chip icon={<FlightTakeoff />} label="飞行模式" color="warning" size="small" />}
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
+              height: 36,
+              px: 1.25,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+              flex: { xs: '1 1 auto', sm: '0 0 auto' },
+              justifyContent: 'space-between',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <FlightTakeoff sx={{ fontSize: 16, color: airplaneMode?.enabled ? AK_COLORS.upgradeOrange : 'text.disabled' }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                飞行模式
+              </Typography>
+            </Box>
+            <Switch
+              checked={airplaneMode?.enabled ?? false}
+              onChange={onToggleAirplaneMode}
+              disabled={!airplaneMode}
+              inputProps={{ 'aria-label': '切换飞行模式' }}
+            />
+          </Box>
+        </Box>
       </Box>
     </Paper>
   )

@@ -2,200 +2,287 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 10:21:27
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:10
+ * @LastEditTime: 2026-12-06 13:04:00
  * @FilePath: /udx710-backend/frontend/src/pages/Dashboard/components/CellInfo.tsx
- * @Description:
+ * @Description: PRTS serving & neighbor cell matrix with one-click cell lock (GPLv3)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { useState, type MouseEvent } from 'react'
+import { useState } from 'react'
 import {
   Box,
   Card,
   CardContent,
   Typography,
-  Chip,
   IconButton,
   Tooltip,
-  Collapse,
+  Button,
+  CircularProgress,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
-  type Theme,
   TableRow,
-  Paper,
 } from '@mui/material'
-import { alpha } from '@/utils/theme'
-import { CellTower, Visibility, VisibilityOff, ExpandMore, ExpandLess, Info } from '@mui/icons-material'
-import { getSensitiveStyle, formatSignalValue, getSignalChipColor } from '../utils'
-import type { CellsResponse } from '@/api/types'
+import { CellTower, Visibility, VisibilityOff, Lock, LockOpen } from '@mui/icons-material'
+import { StatusBadge } from '@/components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS, getRsrpTierInfo } from '@/styles/prtsTokens'
+import { getSensitiveStyle, formatSignalValue, convertSignalValue } from '../utils'
+import type { CellsResponse, CellLockStatusResponse } from '@/api/types'
 
 interface CellInfoProps {
+  loading?: boolean
   cellsInfo: CellsResponse | null
+  cellLockStatus: CellLockStatusResponse | null
+  lockingCellKey: string | null
+  unlockingCells: boolean
+  onLockCell: (tech: string, arfcn: string, pci: string) => void
+  onUnlockAllCells: () => void
 }
 
-export function CellInfo({ cellsInfo }: CellInfoProps) {
-  const [expanded, setExpanded] = useState(true)
+export function CellInfo({
+  loading = false,
+  cellsInfo,
+  cellLockStatus,
+  lockingCellKey,
+  unlockingCells,
+  onLockCell,
+  onUnlockAllCells,
+}: CellInfoProps) {
   const [showInfo, setShowInfo] = useState(false)
 
   return (
-    <Card>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          p: 1.5,
-          cursor: 'pointer',
-          '&:hover': { bgcolor: 'action.hover' },
-        }}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
-          <CellTower fontSize="small" color="primary" />
-          <Typography variant="subtitle2" fontWeight="medium">
-            小区信息
-          </Typography>
-          <Tooltip title={showInfo ? '隐藏敏感信息' : '显示完整信息'}>
-            <IconButton
-              size="small"
-              onClick={(e: MouseEvent) => {
-                e.stopPropagation()
-                setShowInfo(!showInfo)
-              }}
-            >
-              {showInfo ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
-            </IconButton>
-          </Tooltip>
+    <Card sx={{ height: '100%' }}>
+      <CardContent>
+        <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1.5}>
+          <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+            <CellTower sx={{ fontSize: 18, color: AK_COLORS.primary }} />
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              基站扇区矩阵
+            </Typography>
+            {cellsInfo?.cells && (
+              <StatusBadge label={`SECTORS: ${cellsInfo.cells.length}`} tone="normal" showDot={false} />
+            )}
+            {cellLockStatus?.any_locked && <StatusBadge label="已锁定扇区" tone="locked" mono={false} />}
+          </Box>
+
+          <Box display="flex" alignItems="center" gap={0.75}>
+            {cellLockStatus?.any_locked && (
+              <Button
+                size="small"
+                variant="contained"
+                color="warning"
+                onClick={onUnlockAllCells}
+                disabled={unlockingCells}
+                startIcon={unlockingCells ? <CircularProgress size={12} color="inherit" /> : <LockOpen sx={{ fontSize: 14 }} />}
+              >
+                {unlockingCells ? '解锁中' : '解除全部锁定'}
+              </Button>
+            )}
+            <Tooltip title={showInfo ? '隐藏基站 CID/TAC' : '显示基站 CID/TAC'}>
+              <IconButton
+                size="small"
+                aria-label={showInfo ? '隐藏基站标识' : '显示基站标识'}
+                onClick={() => setShowInfo(!showInfo)}
+                sx={{ width: 28, height: 28, borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
+              >
+                {showInfo ? <VisibilityOff sx={{ fontSize: 15 }} /> : <Visibility sx={{ fontSize: 15 }} />}
+              </IconButton>
+            </Tooltip>
+          </Box>
         </Box>
-        <Box display="flex" alignItems="center" gap={0.5}>
-          {cellsInfo?.cells && <Chip label={`${cellsInfo.cells.length}`} size="small" color="primary" variant="outlined" />}
-          <IconButton size="small">{expanded ? <ExpandLess /> : <ExpandMore />}</IconButton>
-        </Box>
-      </Box>
-      <Collapse in={expanded}>
-        <CardContent sx={{ pt: 0, px: { xs: 1, sm: 2 } }}>
-          {cellsInfo?.serving_cell && (
-            <Box
-              sx={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 1,
-                mb: 1.5,
-                p: 1,
-                bgcolor: 'action.hover',
-                borderRadius: 1,
-                ...getSensitiveStyle(showInfo),
-              }}
-            >
-              <Chip label={cellsInfo.serving_cell.tech?.toUpperCase() || '-'} size="small" color="primary" />
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                CID: <strong>{cellsInfo.serving_cell.cell_id}</strong>
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                TAC: <strong>{cellsInfo.serving_cell.tac}</strong>
-              </Typography>
-            </Box>
-          )}
-          <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 300 }}>
-            <Table size="small" stickyHeader>
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ minWidth: 50, py: 0.5, px: 1, fontSize: '0.7rem' }}>频段</TableCell>
-                  <TableCell align="right" sx={{ minWidth: 55, py: 0.5, px: 0.5, fontSize: '0.7rem' }}>
-                    ARFCN
-                  </TableCell>
-                  <TableCell align="right" sx={{ minWidth: 40, py: 0.5, px: 0.5, fontSize: '0.7rem' }}>
-                    PCI
-                  </TableCell>
-                  <TableCell align="right" sx={{ minWidth: 50, py: 0.5, px: 0.5, fontSize: '0.7rem' }}>
-                    RSRP
-                  </TableCell>
-                  <TableCell align="right" sx={{ minWidth: 45, py: 0.5, px: 0.5, fontSize: '0.7rem' }}>
-                    RSRQ
-                  </TableCell>
-                  <TableCell align="right" sx={{ minWidth: 45, py: 0.5, px: 0.5, fontSize: '0.7rem' }}>
-                    SINR
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {cellsInfo?.cells && cellsInfo.cells.length > 0 ? (
-                  cellsInfo.cells.map((cell, idx) => (
+
+        {cellsInfo?.serving_cell && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 1.5,
+              mb: 1.5,
+              px: 1.25,
+              py: 0.75,
+              bgcolor: 'var(--bg-panel-deep)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+            }}
+          >
+            <StatusBadge
+              label={`RAT ${cellsInfo.serving_cell.tech?.toUpperCase() || '—'}`}
+              tone="selected"
+              showDot={false}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: AK_FONTS.tech }}>
+              CID:{' '}
+              <Box component="strong" sx={{ color: 'var(--fg-ink)', ...getSensitiveStyle(showInfo) }}>
+                {cellsInfo.serving_cell.cell_id}
+              </Box>
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: AK_FONTS.tech }}>
+              TAC:{' '}
+              <Box component="strong" sx={{ color: 'var(--fg-ink)', ...getSensitiveStyle(showInfo) }}>
+                {cellsInfo.serving_cell.tac}
+              </Box>
+            </Typography>
+          </Box>
+        )}
+
+        <TableContainer
+          role="region"
+          aria-label="驻留与邻区信号列表"
+          tabIndex={0}
+          sx={{
+            maxHeight: 310,
+            border: '1px solid var(--border-subtle)',
+            bgcolor: 'var(--bg-panel-deep)',
+          }}
+        >
+          <Table size="small" stickyHeader>
+            <TableHead>
+              <TableRow>
+                <TableCell component="th" scope="col">频段</TableCell>
+                <TableCell component="th" scope="col" align="right">ARFCN</TableCell>
+                <TableCell component="th" scope="col" align="right">PCI</TableCell>
+                <TableCell component="th" scope="col" align="right">RSRP</TableCell>
+                <TableCell component="th" scope="col" align="right">RSRQ</TableCell>
+                <TableCell component="th" scope="col" align="right">SINR</TableCell>
+                <TableCell component="th" scope="col" align="center">锁定操作</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {cellsInfo?.cells && cellsInfo.cells.length > 0 ? (
+                cellsInfo.cells.map((cell, idx) => {
+                  const arfcnStr = String(cell.arfcn ?? cell.nrarfcn ?? cell.earfcn ?? '')
+                  const pciStr = cell.pci !== undefined ? String(cell.pci) : ''
+                  const techStr = cell.tech || (cell.type === 'NR' ? 'nr' : 'lte')
+                  const arfcnNum = Number(arfcnStr || 0)
+                  const pciNum = Number(pciStr || 0)
+                  const isLocked = Boolean(
+                    cellLockStatus?.rat_status.some(
+                      (s) =>
+                        s.enabled &&
+                        s.arfcn === arfcnNum &&
+                        s.pci === pciNum &&
+                        ((techStr.toLowerCase() === 'nr' && s.rat === 16) ||
+                          (techStr.toLowerCase() !== 'nr' && s.rat === 12))
+                    )
+                  )
+                  const cellKey = `${techStr}-${arfcnStr}-${pciStr}`
+                  const isLocking = lockingCellKey === cellKey
+                  const rsrpDbm = convertSignalValue(cell.rsrp ?? cell.ssb_rsrp)
+                  const tier = getRsrpTierInfo(rsrpDbm)
+
+                  return (
                     <TableRow
                       key={idx}
                       sx={{
-                        bgcolor: cell.is_serving
-                          ? (theme: Theme) => {
-                              const successMain = (theme.palette.success as { main: string }).main
-                              return alpha(successMain, theme.palette.mode === 'dark' ? 0.15 : 0.08)
-                            }
-                          : 'inherit',
+                        bgcolor: isLocked
+                          ? 'rgba(254, 120, 0, 0.14)'
+                          : cell.is_serving
+                            ? 'rgba(0, 152, 220, 0.12)'
+                            : 'transparent',
                       }}
                     >
-                      <TableCell sx={{ py: 0.5, px: 1 }}>
-                        <Box display="flex" alignItems="center" gap={0.5}>
-                          {cell.is_serving && (
+                      <TableCell>
+                        <Box display="flex" alignItems="center" gap={0.75}>
+                          {isLocked ? (
+                            <Lock sx={{ fontSize: 13, color: AK_COLORS.upgradeOrange }} />
+                          ) : cell.is_serving ? (
                             <Box
-                              sx={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                bgcolor: 'success.main',
-                                flexShrink: 0,
-                              }}
+                              aria-label="主服务小区"
+                              sx={{ width: 6, height: 6, bgcolor: AK_COLORS.accentGreen, flexShrink: 0 }}
                             />
-                          )}
-                          <Typography variant="caption" sx={{ fontSize: '0.75rem', fontWeight: cell.is_serving ? 600 : 400 }}>
-                            {cell.band && cell.band !== '0' ? cell.band : '-'}
+                          ) : null}
+                          <Typography
+                            sx={{
+                              fontFamily: AK_FONTS.tech,
+                              fontSize: '0.82rem',
+                              fontWeight: cell.is_serving ? 700 : 500,
+                            }}
+                          >
+                            {cell.band && cell.band !== '0' ? cell.band : '—'}
                           </Typography>
                         </Box>
                       </TableCell>
-                      <TableCell align="right" sx={{ py: 0.5, px: 0.5, fontSize: '0.75rem', fontFamily: 'monospace' }}>
-                        {cell.arfcn || '-'}
+                      <TableCell align="right" className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.8rem' }}>
+                        {arfcnStr || '—'}
                       </TableCell>
-                      <TableCell align="right" sx={{ py: 0.5, px: 0.5, fontSize: '0.75rem', fontFamily: 'monospace' }}>
-                        {cell.pci || '-'}
+                      <TableCell align="right" className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.8rem' }}>
+                        {pciStr || '—'}
                       </TableCell>
-                      <TableCell align="right" sx={{ py: 0.5, px: 0.5 }}>
-                        {cell.rsrp !== undefined ? (
-                          <Chip
-                            label={formatSignalValue(cell.rsrp)}
-                            size="small"
-                            color={getSignalChipColor(cell.rsrp)}
-                            sx={{ height: 18, fontSize: '0.65rem', '& .MuiChip-label': { px: 0.5 } }}
-                          />
+                      <TableCell align="right" className="tabular-nums">
+                        <Box
+                          component="span"
+                          sx={{
+                            fontFamily: AK_FONTS.tech,
+                            fontWeight: 700,
+                            fontSize: '0.8rem',
+                            color: tier.color,
+                          }}
+                        >
+                          {formatSignalValue(cell.rsrp ?? cell.ssb_rsrp)}
+                        </Box>
+                      </TableCell>
+                      <TableCell align="right" className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.8rem' }}>
+                        {formatSignalValue(cell.rsrq ?? cell.ssb_rsrq)}
+                      </TableCell>
+                      <TableCell align="right" className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.8rem' }}>
+                        {formatSignalValue(cell.sinr ?? cell.ssb_sinr)}
+                      </TableCell>
+                      <TableCell align="center">
+                        {arfcnStr && pciStr ? (
+                          isLocked ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="warning"
+                              onClick={onUnlockAllCells}
+                              disabled={unlockingCells}
+                              aria-label={`解锁小区 PCI ${pciStr}`}
+                              sx={{ minHeight: 26, py: 0, px: 1, fontSize: '0.72rem' }}
+                            >
+                              已锁 · 解锁
+                            </Button>
+                          ) : (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => onLockCell(techStr, arfcnStr, pciStr)}
+                              disabled={Boolean(lockingCellKey)}
+                              aria-label={`锁定小区 ARFCN ${arfcnStr} PCI ${pciStr}`}
+                              startIcon={
+                                isLocking ? (
+                                  <CircularProgress size={11} color="inherit" />
+                                ) : (
+                                  <Lock sx={{ fontSize: 12 }} />
+                                )
+                              }
+                              sx={{ minHeight: 26, py: 0, px: 1, fontSize: '0.72rem' }}
+                            >
+                              锁定
+                            </Button>
+                          )
                         ) : (
-                          '-'
+                          '—'
                         )}
                       </TableCell>
-                      <TableCell align="right" sx={{ py: 0.5, px: 0.5, fontSize: '0.7rem', fontFamily: 'monospace' }}>
-                        {formatSignalValue(cell.rsrq)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ py: 0.5, px: 0.5, fontSize: '0.7rem', fontFamily: 'monospace' }}>
-                        {formatSignalValue(cell.sinr)}
-                      </TableCell>
                     </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={6} align="center">
-                      <Box display="flex" alignItems="center" justifyContent="center" gap={1} py={1}>
-                        <Info fontSize="small" color="disabled" />
-                        <Typography variant="caption" color="text.secondary">
-                          暂无小区数据
-                        </Typography>
-                      </Box>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </CardContent>
-      </Collapse>
+                  )
+                })
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {loading ? '正在扫描扇区遥测数据...' : '当前未回报小区列表'}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </CardContent>
     </Card>
   )
 }

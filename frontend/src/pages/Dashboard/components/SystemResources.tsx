@@ -2,156 +2,135 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 10:17:25
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:35
+ * @LastEditTime: 2026-12-06 13:02:00
  * @FilePath: /udx710-backend/frontend/src/pages/Dashboard/components/SystemResources.tsx
- * @Description:
+ * @Description: PRTS compute, memory & primary UBIFS storage telemetry (GPLv3)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { Box, Card, CardContent, Typography, Stack, LinearProgress, Chip, Tooltip } from '@mui/material'
-import { Speed, Memory, Storage, Thermostat, Usb, Info } from '@mui/icons-material'
-import { formatBytes, getCpuColor, getMemoryColor, getTempColor } from '../utils'
+import { Box, Card, CardContent, Typography, Stack, LinearProgress, Tooltip } from '@mui/material'
+import { Memory, Info } from '@mui/icons-material'
+import { StatusBadge } from '@/components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '@/styles/prtsTokens'
+import { formatBytes, getCpuColor, getMemoryColor } from '../utils'
 import type { SystemStatsResponse } from '@/api/types'
 
 interface SystemResourcesProps {
+  loading?: boolean
   systemStats: SystemStatsResponse | null
 }
 
-export function SystemResources({ systemStats }: SystemResourcesProps) {
-  const getMainTemp = () => {
-    if (systemStats?.temperature && systemStats.temperature.length > 0) {
-      const socSensor = systemStats.temperature.find((s) => s.type.includes('soc'))
-      return socSensor?.temperature || systemStats.temperature[0].temperature
-    }
-    return null
-  }
+const PRIMARY_MOUNTS = new Set(['/', '/home', '/mnt/userdata'])
 
-  const mainTemp = getMainTemp()
+export function SystemResources({ loading = false, systemStats }: SystemResourcesProps) {
+  const primaryDisks =
+    systemStats?.disk?.filter((d) => PRIMARY_MOUNTS.has(d.mount_point)) ??
+    systemStats?.disk?.slice(0, 2) ??
+    []
+
+  const cpuCores = systemStats?.cpu_load?.core_count
+  const cpuPct = systemStats?.cpu_load?.load_percent ?? 0
+  const memPct = systemStats?.memory?.used_percent ?? 0
 
   return (
     <Card sx={{ height: '100%' }}>
       <CardContent>
-        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-          系统资源
-        </Typography>
-        <Stack spacing={1.5}>
-          <Box>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.5}>
-              <Box display="flex" alignItems="center" gap={0.5}>
-                <Speed fontSize="small" color="action" />
-                <Typography variant="caption" color="text.secondary">
-                  CPU ({systemStats?.cpu_load?.core_count || '-'}核)
-                </Typography>
-              </Box>
-              <Typography variant="caption" fontWeight="medium">
-                {systemStats?.cpu_load ? `${systemStats.cpu_load.load_percent.toFixed(0)}%` : '-'}
-              </Typography>
-            </Box>
-            <LinearProgress
-              variant="determinate"
-              value={systemStats?.cpu_load?.load_percent || 0}
-              color={getCpuColor(systemStats?.cpu_load?.load_percent || 0)}
-              sx={{ height: 4, borderRadius: 2 }}
-            />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-              负载: {systemStats?.cpu_load?.load_1min.toFixed(2) || '-'} / {systemStats?.cpu_load?.load_5min.toFixed(2) || '-'} /{' '}
-              {systemStats?.cpu_load?.load_15min.toFixed(2) || '-'}
+        <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
+          <Box display="flex" alignItems="center" gap={1}>
+            <Memory sx={{ fontSize: 18, color: AK_COLORS.primary, flexShrink: 0 }} />
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+              核心算力与存储
             </Typography>
           </Box>
-
-          <Box>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.5}>
-              <Box display="flex" alignItems="center" gap={0.5}>
-                <Memory fontSize="small" color="action" />
-                <Typography variant="caption" color="text.secondary">
-                  内存
-                </Typography>
-                {systemStats?.memory && (
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem', ml: 0.5 }}>
-                    已用 {formatBytes(systemStats.memory.used_bytes)} / 可用 {formatBytes(systemStats.memory.available_bytes)} / 缓存{' '}
-                    {formatBytes(systemStats.memory.cached_bytes)}
-                  </Typography>
-                )}
-              </Box>
-              <Typography variant="caption" fontWeight="medium">
-                {systemStats?.memory ? `${systemStats.memory.used_percent.toFixed(0)}%` : '-'}
-              </Typography>
-            </Box>
-            <LinearProgress
-              variant="determinate"
-              value={systemStats?.memory?.used_percent || 0}
-              color={getMemoryColor(systemStats?.memory?.used_percent || 0)}
-              sx={{ height: 4, borderRadius: 2 }}
+          <Box display="flex" alignItems="center" gap={0.5}>
+            <StatusBadge
+              label={systemStats?.usb_mode?.current_mode_name || (loading ? 'SYNC' : 'USB —')}
+              tone="selected"
+              showDot={false}
             />
-          </Box>
-
-          {systemStats?.disk && systemStats.disk.length > 0 && (
-            <Box>
-              <Box display="flex" alignItems="center" gap={0.5} mb={0.5}>
-                <Storage fontSize="small" color="action" />
-                <Typography variant="caption" color="text.secondary">
-                  磁盘
-                </Typography>
-              </Box>
-              {systemStats.disk.map((disk, idx) => (
-                <Box key={idx} sx={{ mb: idx < systemStats.disk.length - 1 ? 0.5 : 0 }}>
-                  <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.25}>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-                      {disk.mount_point}
-                    </Typography>
-                    <Typography variant="caption" sx={{ fontSize: '0.65rem' }}>
-                      {formatBytes(disk.used_bytes)} / {formatBytes(disk.total_bytes)} ({disk.used_percent.toFixed(0)}%)
-                    </Typography>
-                  </Box>
-                  <LinearProgress
-                    variant="determinate"
-                    value={disk.used_percent}
-                    color={getMemoryColor(disk.used_percent)}
-                    sx={{ height: 3, borderRadius: 1.5 }}
-                  />
-                </Box>
-              ))}
-            </Box>
-          )}
-
-          <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Box display="flex" alignItems="center" gap={0.5}>
-              <Thermostat fontSize="small" color="action" />
-              <Typography variant="caption" color="text.secondary">
-                温度
-              </Typography>
-            </Box>
-            {mainTemp !== null ? (
-              <Chip label={`${mainTemp.toFixed(0)}°C`} size="small" color={getTempColor(mainTemp)} />
-            ) : (
-              <Typography variant="caption">-</Typography>
+            {systemStats?.usb_mode?.needs_reboot && (
+              <Tooltip title="USB 模式变更待重启生效">
+                <Info sx={{ fontSize: 16, color: AK_COLORS.upgradeOrange }} />
+              </Tooltip>
             )}
           </Box>
+        </Box>
 
-          <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Typography variant="caption" color="text.secondary">
-              运行时间
-            </Typography>
-            <Typography variant="caption" fontWeight="medium">
-              {systemStats?.uptime?.uptime_formatted || '-'}
-            </Typography>
-          </Box>
-
-          <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Box display="flex" alignItems="center" gap={0.5}>
-              <Usb fontSize="small" color="action" />
-              <Typography variant="caption" color="text.secondary">
-                USB 模式
+        <Stack spacing={1.5}>
+          {/* CPU Load */}
+          <Box>
+            <Box display="flex" justifyContent="space-between" alignItems="baseline" mb={0.5}>
+              <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                CPU {cpuCores ? `(${cpuCores} 核)` : ''} · LOAD{' '}
+                {systemStats?.cpu_load
+                  ? `${systemStats.cpu_load.load_1min.toFixed(2)} / ${systemStats.cpu_load.load_5min.toFixed(2)}`
+                  : '—'}
+              </Typography>
+              <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '0.85rem' }}>
+                {systemStats?.cpu_load ? `${cpuPct.toFixed(0)}%` : '—'}
               </Typography>
             </Box>
-            <Box display="flex" alignItems="center" gap={0.5}>
-              <Chip label={systemStats?.usb_mode?.current_mode_name || 'N/A'} size="small" color="primary" variant="outlined" />
-              {systemStats?.usb_mode?.needs_reboot && (
-                <Tooltip title="需要重启生效">
-                  <Info fontSize="small" color="warning" />
-                </Tooltip>
-              )}
+            <LinearProgress variant="determinate" value={cpuPct} color={getCpuColor(cpuPct)} />
+          </Box>
+
+          {/* Memory */}
+          <Box>
+            <Box display="flex" justifyContent="space-between" alignItems="baseline" mb={0.5} gap={1}>
+              <Typography variant="caption" color="text.secondary" noWrap>
+                RAM{' '}
+                {systemStats?.memory
+                  ? `${formatBytes(systemStats.memory.used_bytes)} / ${formatBytes(systemStats.memory.total_bytes)}`
+                  : '—'}
+              </Typography>
+              <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '0.85rem' }}>
+                {systemStats?.memory ? `${memPct.toFixed(0)}%` : '—'}
+              </Typography>
             </Box>
+            <LinearProgress variant="determinate" value={memPct} color={getMemoryColor(memPct)} />
+          </Box>
+
+          {/* Primary UBIFS Storage (/ and /home) */}
+          {primaryDisks.map((disk) => (
+            <Box key={disk.mount_point}>
+              <Box display="flex" justifyContent="space-between" alignItems="baseline" mb={0.5} gap={1}>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ fontFamily: AK_FONTS.tech }}>
+                  FLASH {disk.mount_point} ({disk.fs_type})
+                </Typography>
+                <Typography
+                  className="tabular-nums"
+                  sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+                >
+                  {formatBytes(disk.used_bytes)} / {formatBytes(disk.total_bytes)} ({disk.used_percent.toFixed(0)}%)
+                </Typography>
+              </Box>
+              <LinearProgress
+                variant="determinate"
+                value={disk.used_percent}
+                color={getMemoryColor(disk.used_percent)}
+                sx={{ height: 6 }}
+              />
+            </Box>
+          ))}
+
+          {/* Uptime Footer Row */}
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              minHeight: 30,
+              px: 1.25,
+              bgcolor: 'var(--bg-surface-2)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '3px',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              持续在线时长
+            </Typography>
+            <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.82rem', fontWeight: 600 }}>
+              {systemStats?.uptime?.uptime_formatted || (loading ? '同步中...' : '—')}
+            </Typography>
           </Box>
         </Stack>
       </CardContent>

@@ -2,13 +2,13 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-09 17:34:01
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:50
+ * @LastEditTime: 2026-12-06 13:16:00
  * @FilePath: /udx710-backend/frontend/src/pages/Configuration.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS System Params page (Modified 2026-12-06: eliminated nested buttons in AccordionSummary, aligned summary cards)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import {
   Box,
   Typography,
@@ -34,14 +34,13 @@ import {
   TextField,
   IconButton,
   MenuItem,
+  Stack,
 } from '@mui/material'
 import Grid from '@mui/material/Grid'
 import {
   ExpandMore,
   Wifi,
   Usb,
-  CheckCircle,
-  Error as ErrorIcon,
   FlashOn,
   HealthAndSafety,
   FlightTakeoff,
@@ -49,12 +48,28 @@ import {
   Sms,
   Add,
   PlayArrow,
+  Refresh,
+  RestartAlt,
 } from '@mui/icons-material'
 import { api } from '../api'
 import ErrorSnackbar from '../components/ErrorSnackbar'
 import { useRefreshInterval } from '../contexts/RefreshContext'
-import type { UsbModeResponse, AirplaneModeResponse, WebhookConfig, SmsPushConfig, SmsPushProvider } from '../api/types'
-import { DEFAULT_SMS_TEMPLATE, DEFAULT_CALL_TEMPLATE, DEFAULT_SMS_PUSH_TITLE_TEMPLATE, DEFAULT_SMS_PUSH_BODY_TEMPLATE } from '../api/types'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '../styles/prtsTokens'
+import type {
+  UsbModeResponse,
+  AirplaneModeResponse,
+  WebhookConfig,
+  SmsPushConfig,
+  SmsPushProvider,
+} from '../api/types'
+import {
+  DEFAULT_SMS_TEMPLATE,
+  DEFAULT_CALL_TEMPLATE,
+  DEFAULT_SMS_PUSH_TITLE_TEMPLATE,
+  DEFAULT_SMS_PUSH_BODY_TEMPLATE,
+} from '../api/types'
 
 interface HealthStatus {
   status: string
@@ -152,8 +167,8 @@ export default function ConfigurationPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<string | false>('dataConnection')
-  
+  const [expanded, setExpanded] = useState<string | false>('usbConfig')
+
   const [dataStatus, setDataStatus] = useState(false)
   const [usbMode, setUsbMode] = useState<UsbModeResponse | null>(null)
   const [selectedUsbMode, setSelectedUsbMode] = useState<number>(1)
@@ -161,16 +176,13 @@ export default function ConfigurationPage() {
   const [useHotSwitch, setUseHotSwitch] = useState<boolean>(false)
   const [rebooting, setRebooting] = useState(false)
   const [hotSwitching, setHotSwitching] = useState(false)
-  
-  // 飞行模式状态
+
   const [airplaneMode, setAirplaneMode] = useState<AirplaneModeResponse | null>(null)
   const [airplaneSwitching, setAirplaneSwitching] = useState(false)
-  
-  // 健康检查状态
+
   const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null)
   const [healthLoading, setHealthLoading] = useState(false)
 
-  // Webhook 配置状态
   const [webhookConfig, setWebhookConfig] = useState<WebhookConfig>({
     enabled: false,
     url: '',
@@ -186,7 +198,6 @@ export default function ConfigurationPage() {
   const [newHeaderKey, setNewHeaderKey] = useState('')
   const [newHeaderValue, setNewHeaderValue] = useState('')
 
-  // 短信推送配置状态
   const [smsPushConfig, setSmsPushConfig] = useState<SmsPushConfig>(createDefaultSmsPushConfig())
   const [smsPushLoading, setSmsPushLoading] = useState(false)
   const [smsPushTesting, setSmsPushTesting] = useState(false)
@@ -212,7 +223,7 @@ export default function ConfigurationPage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     setError(null)
-    
+
     try {
       const [dataRes, usbRes, airplaneModeRes, webhookRes, smsPushRes] = await Promise.all([
         api.getDataStatus(),
@@ -221,7 +232,7 @@ export default function ConfigurationPage() {
         api.getWebhookConfig(),
         api.getSmsPushConfig(),
       ])
-      
+
       if (dataRes.data) setDataStatus(dataRes.data.active)
       if (usbRes.data) {
         setUsbMode(usbRes.data)
@@ -231,7 +242,6 @@ export default function ConfigurationPage() {
       if (webhookRes.data) setWebhookConfig(webhookRes.data)
       if (smsPushRes.data) setSmsPushConfig(normalizeSmsPushConfig(smsPushRes.data))
 
-      // 加载健康检查
       await checkHealth()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -242,7 +252,6 @@ export default function ConfigurationPage() {
 
   useEffect(() => {
     void loadData()
-    // 每30秒自动检查健康状态
     const pollInterval = refreshInterval > 0 ? Math.max(refreshInterval * 6, 30000) : 60000
     const interval = window.setInterval(() => {
       void checkHealth()
@@ -254,10 +263,6 @@ export default function ConfigurationPage() {
     setExpanded(isExpanded ? panel : false)
   }
 
-  const handleDataToggle = () => {
-    void toggleDataConnection()
-  }
-
   const toggleDataConnection = async () => {
     try {
       setError(null)
@@ -265,14 +270,10 @@ export default function ConfigurationPage() {
       const newStatus = !dataStatus
       await api.setDataStatus(newStatus)
       setDataStatus(newStatus)
-      setSuccess(`数据连接已${newStatus ? '启用' : '禁用'}`)
+      setSuccess(`移动数据连接已${newStatus ? '开启' : '关闭'}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
-  }
-
-  const handleAirplaneModeToggle = () => {
-    void toggleAirplaneMode()
   }
 
   const toggleAirplaneMode = async () => {
@@ -284,7 +285,7 @@ export default function ConfigurationPage() {
       const response = await api.setAirplaneMode(newEnabled)
       if (response.data) {
         setAirplaneMode(response.data)
-        setSuccess(`飞行模式已${newEnabled ? '开启' : '关闭'}`)
+        setSuccess(`飞行静默模式已${newEnabled ? '开启' : '关闭'}`)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -293,11 +294,16 @@ export default function ConfigurationPage() {
     }
   }
 
-  const handleUsbModeApply = () => {
-    if (useHotSwitch) {
-      void applyUsbModeHot()
-    } else {
-    void applyUsbMode()
+  const getModeNameByValue = (mode: number) => {
+    switch (mode) {
+      case 1:
+        return 'CDC-NCM'
+      case 2:
+        return 'CDC-ECM'
+      case 3:
+        return 'RNDIS'
+      default:
+        return 'Unknown'
     }
   }
 
@@ -306,25 +312,26 @@ export default function ConfigurationPage() {
       setError(null)
       setSuccess(null)
       await api.setUsbMode(selectedUsbMode, usbModePermanent)
-      const modeType = usbModePermanent ? '永久' : '临时'
-      setSuccess(`USB 模式已设置为 ${getModeNameByValue(selectedUsbMode)} (${modeType})，请重启设备后生效`)
-      // 刷新数据
-      setTimeout(() => { void loadData() }, 1000)
+      const modeType = usbModePermanent ? '永久配置' : '单次启动配置'
+      setSuccess(`USB 枚举协议已设为 ${getModeNameByValue(selectedUsbMode)} (${modeType})，重启设备后生效`)
+      setTimeout(() => {
+        void loadData()
+      }, 1000)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  // USB 热切换
   const applyUsbModeHot = async () => {
     try {
       setError(null)
       setSuccess(null)
       setHotSwitching(true)
       await api.setUsbModeAdvance(selectedUsbMode)
-      setSuccess(`USB 模式已热切换为 ${getModeNameByValue(selectedUsbMode)}（立即生效）`)
-      // 刷新数据
-      setTimeout(() => { void loadData() }, 2000)
+      setSuccess(`USB 枚举协议已热切换至 ${getModeNameByValue(selectedUsbMode)}`)
+      setTimeout(() => {
+        void loadData()
+      }, 2000)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -332,8 +339,12 @@ export default function ConfigurationPage() {
     }
   }
 
-  const handleReboot = () => {
-    void rebootSystem()
+  const handleUsbModeApply = () => {
+    if (useHotSwitch) {
+      void applyUsbModeHot()
+    } else {
+      void applyUsbMode()
+    }
   }
 
   const rebootSystem = async () => {
@@ -342,23 +353,13 @@ export default function ConfigurationPage() {
       setSuccess(null)
       setRebooting(true)
       await api.systemReboot(3)
-      setSuccess('系统将在 3 秒后重启...')
+      setSuccess('系统重启指令已下发，将在 3 秒后执行...')
     } catch (err) {
       setRebooting(false)
       setError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const getModeNameByValue = (mode: number) => {
-    switch (mode) {
-      case 1: return 'CDC-NCM'
-      case 2: return 'CDC-ECM'
-      case 3: return 'RNDIS'
-      default: return 'Unknown'
-    }
-  }
-
-  // Webhook 相关处理函数
   const handleSaveWebhook = async () => {
     setWebhookLoading(true)
     setError(null)
@@ -484,35 +485,52 @@ export default function ConfigurationPage() {
   }
 
   const currentSmsPushProvider = getSmsPushProviderOption(smsPushConfig.provider)
-  const smsPushCanTest = smsPushConfig.enabled
-    && (!currentSmsPushProvider.credentialRequired || !!smsPushConfig.credential.trim())
-    && (!currentSmsPushProvider.topicRequired || !!smsPushConfig.topic.trim())
-
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    )
-  }
+  const smsPushCanTest =
+    smsPushConfig.enabled &&
+    (!currentSmsPushProvider.credentialRequired || Boolean(smsPushConfig.credential.trim())) &&
+    (!currentSmsPushProvider.topicRequired || Boolean(smsPushConfig.topic.trim()))
 
   return (
     <Box>
-      {/* 页面标题 */}
-      <Box mb={3}>
-        <Typography variant="h4" gutterBottom fontWeight={600}>
-          系统配置
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          管理设备连接、USB 模式和其他系统参数
-        </Typography>
-      </Box>
+      <PageHeader
+        sectorCode="06 // SYSTEM PARAMS"
+        title="系统配置"
+        subtitle="管理蜂窝数据连接、USB 网卡协议、Webhook 与验证码推送服务"
+        actions={
+          <>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Refresh fontSize="small" />}
+              onClick={() => void loadData()}
+              disabled={loading}
+            >
+              重新同步
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              color="error"
+              startIcon={rebooting ? <CircularProgress size={14} color="inherit" /> : <RestartAlt fontSize="small" />}
+              onClick={() => void rebootSystem()}
+              disabled={rebooting}
+            >
+              {rebooting ? '重启中...' : '重启设备'}
+            </Button>
+          </>
+        }
+      />
 
-      {/* 错误和成功提示 Snackbar */}
+      {loading && (
+        <Box sx={{ mb: 2 }}>
+          <LinearProgress />
+        </Box>
+      )}
+
       <ErrorSnackbar error={error} onClose={() => setError(null)} />
       {success && (
         <Snackbar
-          open={true}
+          open
           autoHideDuration={3000}
           onClose={() => setSuccess(null)}
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
@@ -523,79 +541,71 @@ export default function ConfigurationPage() {
         </Snackbar>
       )}
 
-      {/* 健康检查状态卡片 */}
-      <Grid container spacing={3} sx={{ mb: 3 }}>
+      {/* Equal-Height System Overview Row */}
+      <Grid container spacing={2.5} alignItems="stretch" sx={{ mb: 2.5 }}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%' }}>
             <CardHeader
-              avatar={<HealthAndSafety color="primary" />}
-              title="系统健康检查"
-              titleTypographyProps={{ variant: 'h6', fontWeight: 600 }}
+              avatar={<HealthAndSafety sx={{ color: AK_COLORS.primary }} />}
+              title="守护服务健康度"
               action={
                 <Button
                   size="small"
+                  variant="outlined"
                   onClick={() => void checkHealth()}
                   disabled={healthLoading}
-                  startIcon={healthLoading ? <CircularProgress size={16} /> : undefined}
                 >
-                  刷新
+                  立即探测
                 </Button>
               }
             />
             <CardContent>
-              {healthLoading && !healthStatus ? (
-                <LinearProgress />
-              ) : (
-                <Box display="flex" alignItems="center" gap={2}>
-                  {healthStatus?.status === 'ok' ? (
-                    <CheckCircle sx={{ fontSize: 48, color: 'success.main' }} />
-                  ) : (
-                    <ErrorIcon sx={{ fontSize: 48, color: 'error.main' }} />
+              <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2}>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={700}>
+                    {healthStatus?.status === 'ok' ? 'UDX710 核心后端运行正常' : '后端心跳异常'}
+                  </Typography>
+                  {healthStatus?.timestamp && (
+                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: AK_FONTS.tech }}>
+                      LAST CHECK: {new Date(healthStatus.timestamp).toLocaleTimeString()}
+                    </Typography>
                   )}
-                  <Box>
-                    <Typography variant="h6" fontWeight={600}>
-                      {healthStatus?.status === 'ok' ? '系统正常' : '系统异常'}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      后端服务: <Chip
-                        label={healthStatus?.status === 'ok' ? '运行中' : '异常'}
-                        size="small"
-                        color={healthStatus?.status === 'ok' ? 'success' : 'error'}
-                      />
-                    </Typography>
-                    {healthStatus?.timestamp && (
-                      <Typography variant="caption" color="text.secondary">
-                        上次检查: {new Date(healthStatus.timestamp).toLocaleTimeString()}
-                      </Typography>
-                    )}
-                  </Box>
                 </Box>
-              )}
+                <StatusBadge
+                  label={healthStatus?.status === 'ok' ? 'SERVICE ONLINE' : 'DEGRADED'}
+                  tone={healthStatus?.status === 'ok' ? 'on' : 'danger'}
+                />
+              </Box>
             </CardContent>
           </Card>
         </Grid>
 
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
+          <Card sx={{ height: '100%' }}>
             <CardHeader
-              avatar={<Usb color="primary" />}
-              title="当前 USB 模式"
-              titleTypographyProps={{ variant: 'h6', fontWeight: 600 }}
+              avatar={<Usb sx={{ color: AK_COLORS.primary }} />}
+              title="硬件 USB 枚举状态"
+              action={
+                <StatusBadge
+                  label={usbMode?.current_mode_name || 'N/A'}
+                  tone="selected"
+                  showDot={false}
+                />
+              }
             />
             <CardContent>
-              <Box display="flex" alignItems="center" gap={2}>
-                <Chip
-                  label={usbMode?.current_mode_name || 'N/A'}
-                  color="primary"
-                  sx={{ fontSize: '1.1rem', height: 40, px: 2 }}
-                />
+              <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2}>
                 <Box>
-                  <Typography variant="body2" color="text.secondary">
-                    模式代码: {usbMode?.current_mode || 'N/A'}
+                  <Typography variant="body2" sx={{ fontFamily: AK_FONTS.tech }}>
+                    枚举模式代码: <strong>MODE {usbMode?.current_mode ?? '—'}</strong> ({usbMode?.read_mode || 'hardware'})
                   </Typography>
-                  {usbMode?.temporary_mode && (
-                    <Typography variant="caption" color="warning.main">
-                      待重启后切换到: {getModeNameByValue(usbMode.temporary_mode)}
+                  {usbMode?.temporary_mode ? (
+                    <Typography variant="caption" sx={{ color: AK_COLORS.brandYellow, display: 'block', mt: 0.5 }}>
+                      下次重启将切换至: {getModeNameByValue(usbMode.temporary_mode)}
+                    </Typography>
+                  ) : (
+                    <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
+                      Linux / OpenWrt / macOS 路由器宿主推荐使用 CDC-NCM 协议以获得更低延迟
                     </Typography>
                   )}
                 </Box>
@@ -605,161 +615,22 @@ export default function ConfigurationPage() {
         </Grid>
       </Grid>
 
-      {/* 配置面板 */}
+      {/* Configuration Accordions (Zero nested interactive elements inside AccordionSummary) */}
       <Box>
-        {/* 数据连接配置 */}
-        <Accordion
-          expanded={expanded === 'dataConnection'}
-          onChange={handleAccordionChange('dataConnection')}
-        >
+        {/* 1. USB Mode Config */}
+        <Accordion expanded={expanded === 'usbConfig'} onChange={handleAccordionChange('usbConfig')}>
           <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center" gap={1} width="100%">
-              <Wifi color="primary" />
-              <Typography fontWeight={600}>数据连接配置</Typography>
-              <Box flexGrow={1} />
-              <Chip
-                label={dataStatus ? '已启用' : '已禁用'}
-                color={dataStatus ? 'success' : 'default'}
-                size="small"
-                onClick={(e: MouseEvent) => e.stopPropagation()}
-              />
-            </Box>
-          </AccordionSummary>
-          <AccordionDetails>
-            <Typography variant="body2" color="text.secondary" paragraph>
-              控制设备的数据连接状态。禁用后设备将断开移动网络连接。
-            </Typography>
-            
-            <Divider sx={{ my: 2 }} />
-            
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={dataStatus}
-                  onChange={handleDataToggle}
-                  color="primary"
-                />
-              }
-              label={
-                <Box>
-                  <Typography variant="body1" fontWeight={600}>
-                    {dataStatus ? '数据连接已启用' : '数据连接已禁用'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    立即{dataStatus ? '断开' : '启用'}移动数据连接
-                  </Typography>
-                </Box>
-              }
-            />
-
-            <Alert severity="info" sx={{ mt: 2 }}>
-              提示：禁用数据连接将中断所有使用移动网络的应用和服务
-            </Alert>
-          </AccordionDetails>
-        </Accordion>
-
-        {/* 飞行模式配置 */}
-        <Accordion
-          expanded={expanded === 'airplaneMode'}
-          onChange={handleAccordionChange('airplaneMode')}
-        >
-          <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center" gap={1} width="100%">
-              <FlightTakeoff color={airplaneMode?.enabled ? 'warning' : 'primary'} />
-              <Typography fontWeight={600}>飞行模式</Typography>
-              <Box flexGrow={1} />
-              <Chip
-                label={airplaneMode?.enabled ? '已开启' : '已关闭'}
-                color={airplaneMode?.enabled ? 'warning' : 'default'}
-                size="small"
-                onClick={(e: MouseEvent) => e.stopPropagation()}
-              />
-            </Box>
-          </AccordionSummary>
-          <AccordionDetails>
-            <Typography variant="body2" color="text.secondary" paragraph>
-              开启飞行模式将关闭射频，设备将无法连接移动网络。这不会影响 USB 连接。
-            </Typography>
-            
-            <Divider sx={{ my: 2 }} />
-            
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={airplaneMode?.enabled || false}
-                  onChange={handleAirplaneModeToggle}
-                  disabled={airplaneSwitching}
-                  color="warning"
-                />
-              }
-              label={
-                <Box display="flex" alignItems="center" gap={1}>
-                  {airplaneSwitching && <CircularProgress size={16} />}
-                  <Box>
-                    <Typography variant="body1" fontWeight={600}>
-                      {airplaneMode?.enabled ? '飞行模式已开启' : '飞行模式已关闭'}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {airplaneMode?.enabled ? '射频已关闭，无法连接网络' : '射频正常工作'}
-                    </Typography>
-                  </Box>
-                </Box>
-              }
-            />
-
-            <Box mt={2} p={2} sx={{ bgcolor: 'action.hover', borderRadius: 1 }}>
-              <Typography variant="body2" color="text.secondary" gutterBottom>
-                <strong>当前状态详情</strong>
-              </Typography>
-              <Box display="flex" gap={2} flexWrap="wrap">
-                <Chip 
-                  label={`Modem 电源: ${airplaneMode?.powered ? '开启' : '关闭'}`}
-                  size="small"
-                  color={airplaneMode?.powered ? 'success' : 'default'}
-                  variant="outlined"
-                />
-                <Chip 
-                  label={`射频: ${airplaneMode?.online ? '在线' : '离线'}`}
-                  size="small"
-                  color={airplaneMode?.online ? 'success' : 'error'}
-                  variant="outlined"
-                />
+            <Box display="flex" alignItems="center" gap={1.25} width="100%" pr={1}>
+              <Usb sx={{ color: AK_COLORS.primary }} />
+              <Typography fontWeight={700}>USB 网卡枚举协议</Typography>
+              <Box sx={{ ml: 'auto' }}>
+                <StatusBadge label={usbMode?.current_mode_name || 'N/A'} tone="selected" showDot={false} />
               </Box>
             </Box>
-
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              注意：飞行模式通过设置 Modem 的 Online 属性来控制射频，与手机的飞行模式效果相同。
-            </Alert>
-          </AccordionDetails>
-        </Accordion>
-
-        {/* USB 配置 */}
-        <Accordion
-          expanded={expanded === 'usbConfig'}
-          onChange={handleAccordionChange('usbConfig')}
-        >
-          <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center" gap={1} width="100%">
-              <Usb color="primary" />
-              <Typography fontWeight={600}>USB 模式配置</Typography>
-              <Box flexGrow={1} />
-              <Chip
-                label={usbMode?.current_mode_name || 'N/A'}
-                color="primary"
-                size="small"
-                onClick={(e: MouseEvent) => e.stopPropagation()}
-              />
-            </Box>
           </AccordionSummary>
           <AccordionDetails>
-            <Typography variant="body2" color="text.secondary" paragraph>
-              选择 USB 网络模式。不同模式在不同操作系统上的兼容性和性能各有差异。
-            </Typography>
-            
-            <Divider sx={{ my: 2 }} />
-            
             <FormControl component="fieldset" fullWidth>
-              <FormLabel component="legend">USB 网络模式</FormLabel>
+              <FormLabel component="legend" sx={{ mb: 1, fontWeight: 600 }}>选择目标 USB 网卡驱动协议</FormLabel>
               <RadioGroup
                 value={selectedUsbMode}
                 onChange={(e) => setSelectedUsbMode(Number(e.target.value))}
@@ -768,10 +639,10 @@ export default function ConfigurationPage() {
                   value={1}
                   control={<Radio />}
                   label={
-                    <Box>
-                      <Typography variant="body1">CDC-NCM (推荐)</Typography>
+                    <Box py={0.5}>
+                      <Typography variant="body1" fontWeight={600}>CDC-NCM (推荐)</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        网络控制模型 - 性能最好，支持 Linux/macOS
+                        聚合帧高吞吐模式 — OpenWrt / GL.iNet / Linux / macOS 性能最佳
                       </Typography>
                     </Box>
                   }
@@ -780,10 +651,10 @@ export default function ConfigurationPage() {
                   value={2}
                   control={<Radio />}
                   label={
-                    <Box>
-                      <Typography variant="body1">CDC-ECM</Typography>
+                    <Box py={0.5}>
+                      <Typography variant="body1" fontWeight={600}>CDC-ECM</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        以太网控制模型 - 兼容性好，适用于旧系统
+                        标准以太网控制模型 — 适合旧版嵌入式内核与通用宿主
                       </Typography>
                     </Box>
                   }
@@ -792,10 +663,10 @@ export default function ConfigurationPage() {
                   value={3}
                   control={<Radio />}
                   label={
-                    <Box>
-                      <Typography variant="body1">RNDIS</Typography>
+                    <Box py={0.5}>
+                      <Typography variant="body1" fontWeight={600}>RNDIS</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        远程网络驱动接口 - Windows 专用模式
+                        Windows 免驱兼容模式 — 高速负载下协议开销高于 NCM
                       </Typography>
                     </Box>
                   }
@@ -805,26 +676,30 @@ export default function ConfigurationPage() {
 
             <Divider sx={{ my: 2 }} />
 
-            {/* USB 热切换选项 */}
-
-            <Box sx={{ mb: 2, p: 2, bgcolor: useHotSwitch ? 'warning.light' : 'action.hover', borderRadius: 1 }}>
+            <Box
+              sx={{
+                mb: 2,
+                p: 1.5,
+                bgcolor: useHotSwitch ? 'rgba(254, 120, 0, 0.14)' : 'var(--bg-surface-2)',
+                border: `1px solid ${useHotSwitch ? AK_COLORS.upgradeOrange : 'var(--border-subtle)'}`,
+              }}
+            >
               <FormControlLabel
                 control={
                   <Switch
                     checked={useHotSwitch}
                     onChange={(e: ChangeEvent<HTMLInputElement>) => setUseHotSwitch(e.target.checked)}
-                    color="warning"
                   />
                 }
                 label={
                   <Box display="flex" alignItems="center" gap={1}>
-                    <FlashOn color={useHotSwitch ? 'warning' : 'disabled'} />
+                    <FlashOn sx={{ color: useHotSwitch ? AK_COLORS.upgradeOrange : 'text.disabled' }} />
                     <Box>
-                      <Typography variant="body1" fontWeight={600}>
-                        热切换模式(开发中...请勿使用)
+                      <Typography variant="body2" fontWeight={700}>
+                        实验性热切换 (configfs 实时重枚举)
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        立即切换 USB 模式，无需重启（可能导致短暂断连）
+                        不重启直接重置 USB 端点，可能导致当前 ADB / 管理连接短暂中断
                       </Typography>
                     </Box>
                   </Box>
@@ -834,185 +709,233 @@ export default function ConfigurationPage() {
 
             {!useHotSwitch && (
               <FormControl component="fieldset" fullWidth sx={{ mb: 2 }}>
-              <FormLabel component="legend">配置模式</FormLabel>
-              <RadioGroup
-                value={usbModePermanent ? 'permanent' : 'temporary'}
-                onChange={(e) => setUsbModePermanent(e.target.value === 'permanent')}
-              >
-                <FormControlLabel
-                  value="temporary"
-                  control={<Radio />}
-                  label={
-                    <Box>
-                      <Typography variant="body1">临时模式（推荐）</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        系统启动时生效一次，然后自动删除配置
-                      </Typography>
-                    </Box>
-                  }
-                />
-                <FormControlLabel
-                  value="permanent"
-                  control={<Radio />}
-                  label={
-                    <Box>
-                      <Typography variant="body1">永久模式</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        每次系统启动都使用此配置
-                      </Typography>
-                    </Box>
-                  }
-                />
-              </RadioGroup>
-            </FormControl>
+                <FormLabel component="legend" sx={{ mb: 1, fontWeight: 600 }}>写入持久化策略</FormLabel>
+                <RadioGroup
+                  value={usbModePermanent ? 'permanent' : 'temporary'}
+                  onChange={(e) => setUsbModePermanent(e.target.value === 'permanent')}
+                >
+                  <FormControlLabel
+                    value="temporary"
+                    control={<Radio />}
+                    label={
+                      <Box py={0.25}>
+                        <Typography variant="body2" fontWeight={600}>单次验证模式（推荐）</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          仅下次启动生效一次；若宿主路由器不支持该驱动，断电再重启即可自动回退原模式
+                        </Typography>
+                      </Box>
+                    }
+                  />
+                  <FormControlLabel
+                    value="permanent"
+                    control={<Radio />}
+                    label={
+                      <Box py={0.25}>
+                        <Typography variant="body2" fontWeight={600}>永久固化模式</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          写入 /mnt/data/mode.cfg，后续每次冷启动均保持此协议
+                        </Typography>
+                      </Box>
+                    }
+                  />
+                </RadioGroup>
+              </FormControl>
             )}
 
-            <Box mt={2} display="flex" gap={2}>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
               <Button
                 variant="contained"
-                fullWidth
-                color={useHotSwitch ? 'warning' : 'primary'}
+                color="warning"
                 onClick={handleUsbModeApply}
                 disabled={hotSwitching || (selectedUsbMode === usbMode?.current_mode && !useHotSwitch)}
-                startIcon={hotSwitching ? <CircularProgress size={20} /> : (useHotSwitch ? <FlashOn /> : undefined)}
+                startIcon={hotSwitching ? <CircularProgress size={16} color="inherit" /> : undefined}
               >
-                {hotSwitching ? '切换中...' : (useHotSwitch ? '立即热切换' : '保存配置')}
+                {hotSwitching ? '切换中...' : useHotSwitch ? '立即执行热切换' : '写入 USB 配置'}
               </Button>
               {!useHotSwitch && (
-              <Button
-                variant="outlined"
-                color="error"
-                onClick={handleReboot}
-                disabled={rebooting}
-                startIcon={rebooting ? <CircularProgress size={20} /> : undefined}
-              >
-                {rebooting ? '重启中...' : '立即重启'}
-              </Button>
+                <Button
+                  variant="outlined"
+                  color="error"
+                  onClick={() => void rebootSystem()}
+                  disabled={rebooting}
+                >
+                  {rebooting ? '重启中...' : '立即重启生效'}
+                </Button>
               )}
-            </Box>
-
-            <Alert severity={useHotSwitch ? 'warning' : 'info'} sx={{ mt: 2 }}>
-              <Typography variant="body2" fontWeight={600} gutterBottom>
-                {useHotSwitch ? '热切换模式注意事项' : '重要提示'}
-              </Typography>
-              <Typography variant="body2">
-                {useHotSwitch ? (
-                  <>
-                    - 热切换会立即生效，可能导致网络短暂中断<br/>
-                    - 如果切换失败，请使用传统模式并重启设备<br/>
-                    - 当前模式：{usbMode?.current_mode_name || 'N/A'}
-                  </>
-                ) : (
-                  <>
-                - USB 模式配置需要重启设备后才能生效<br/>
-                - 当前硬件运行模式：{usbMode?.current_mode_name || 'N/A'}<br/>
-                {usbMode?.temporary_mode && `- 临时配置：${getModeNameByValue(usbMode.temporary_mode)}`}<br/>
-                {usbMode?.permanent_mode && `- 永久配置：${getModeNameByValue(usbMode.permanent_mode)}`}
-                  </>
-                )}
-              </Typography>
-            </Alert>
+            </Stack>
           </AccordionDetails>
         </Accordion>
 
-        {/* Webhook 配置 */}
-        <Accordion
-          expanded={expanded === 'webhook'}
-          onChange={handleAccordionChange('webhook')}
-        >
+        {/* 2. Data Connection */}
+        <Accordion expanded={expanded === 'dataConnection'} onChange={handleAccordionChange('dataConnection')}>
           <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center" gap={1} width="100%">
-              <Webhook color={webhookConfig.enabled ? 'success' : 'primary'} />
-              <Typography fontWeight={600}>Webhook 转发</Typography>
-              <Box flexGrow={1} />
-              <Chip
-                label={webhookConfig.enabled ? '已启用' : '已禁用'}
-                color={webhookConfig.enabled ? 'success' : 'default'}
-                size="small"
-                onClick={(e: MouseEvent) => e.stopPropagation()}
-              />
+            <Box display="flex" alignItems="center" gap={1.25} width="100%" pr={1}>
+              <Wifi sx={{ color: AK_COLORS.primary }} />
+              <Typography fontWeight={700}>蜂窝数据链路</Typography>
+              <Box sx={{ ml: 'auto' }}>
+                <StatusBadge
+                  label={dataStatus ? '已激活' : '已断开'}
+                  tone={dataStatus ? 'on' : 'off'}
+                  mono={false}
+                />
+              </Box>
             </Box>
           </AccordionSummary>
           <AccordionDetails>
-            <Typography variant="body2" color="text.secondary" paragraph>
-              启用后，来电和短信将自动转发到指定的 Webhook URL。适用于消息推送、自动化处理等场景。
-            </Typography>
-            
-            <Divider sx={{ my: 2 }} />
-            
-            {/* 启用开关 */}
+            <FormControlLabel
+              control={<Switch checked={dataStatus} onChange={() => void toggleDataConnection()} />}
+              label={
+                <Box>
+                  <Typography variant="body1" fontWeight={600}>
+                    移动数据拨号开关（当前：{dataStatus ? '已激活' : '已断开'}）
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    切换 ofono PDP 上下文激活状态，关闭后将停止蜂窝外网转发
+                  </Typography>
+                </Box>
+              }
+            />
+          </AccordionDetails>
+        </Accordion>
+
+        {/* 3. Airplane Mode */}
+        <Accordion expanded={expanded === 'airplaneMode'} onChange={handleAccordionChange('airplaneMode')}>
+          <AccordionSummary expandIcon={<ExpandMore />}>
+            <Box display="flex" alignItems="center" gap={1.25} width="100%" pr={1}>
+              <FlightTakeoff sx={{ color: airplaneMode?.enabled ? AK_COLORS.upgradeOrange : AK_COLORS.primary }} />
+              <Typography fontWeight={700}>射频静默（飞行模式）</Typography>
+              <Box sx={{ ml: 'auto' }}>
+                <StatusBadge
+                  label={airplaneMode?.enabled ? '静默开启' : '正常发射'}
+                  tone={airplaneMode?.enabled ? 'locked' : 'normal'}
+                  mono={false}
+                />
+              </Box>
+            </Box>
+          </AccordionSummary>
+          <AccordionDetails>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={airplaneMode?.enabled || false}
+                  onChange={() => void toggleAirplaneMode()}
+                  disabled={airplaneSwitching}
+                />
+              }
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  {airplaneSwitching && <CircularProgress size={16} />}
+                  <Box>
+                    <Typography variant="body1" fontWeight={600}>
+                      {airplaneMode?.enabled ? '飞行静默已开启' : '飞行静默已关闭'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      控制基带 Online 状态，不影响本地 USB 管理网口通信
+                    </Typography>
+                  </Box>
+                </Box>
+              }
+            />
+            <Stack direction="row" spacing={1} mt={2} flexWrap="wrap" useFlexGap>
+              <StatusBadge
+                label={`Modem 电源: ${airplaneMode?.powered ? 'ON' : 'OFF'}`}
+                tone={airplaneMode?.powered ? 'on' : 'off'}
+              />
+              <StatusBadge
+                label={`RF 射频: ${airplaneMode?.online ? 'ONLINE' : 'OFFLINE'}`}
+                tone={airplaneMode?.online ? 'selected' : 'danger'}
+              />
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
+
+        {/* 4. Webhook */}
+        <Accordion expanded={expanded === 'webhook'} onChange={handleAccordionChange('webhook')}>
+          <AccordionSummary expandIcon={<ExpandMore />}>
+            <Box display="flex" alignItems="center" gap={1.25} width="100%" pr={1}>
+              <Webhook sx={{ color: AK_COLORS.primary }} />
+              <Typography fontWeight={700}>自定义 Webhook 转发</Typography>
+              <Box sx={{ ml: 'auto' }}>
+                <StatusBadge
+                  label={webhookConfig.enabled ? '已启用' : '未启用'}
+                  tone={webhookConfig.enabled ? 'on' : 'off'}
+                  mono={false}
+                />
+              </Box>
+            </Box>
+          </AccordionSummary>
+          <AccordionDetails>
             <FormControlLabel
               control={
                 <Switch
                   checked={webhookConfig.enabled}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, enabled: e.target.checked })}
-                  color="success"
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setWebhookConfig({ ...webhookConfig, enabled: e.target.checked })
+                  }
                 />
               }
-              label={
-                <Box>
-                  <Typography variant="body1" fontWeight={600}>
-                    {webhookConfig.enabled ? '转发已启用' : '转发已禁用'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    启用后来电和短信将自动转发
-                  </Typography>
-                </Box>
-              }
+              label="启用短信与来电事件 HTTP Webhook 回调"
               sx={{ mb: 2 }}
             />
 
-            {/* Webhook URL */}
             <TextField
               fullWidth
-              label="Webhook URL"
+              size="small"
+              label="Webhook 目标 URL"
               value={webhookConfig.url}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, url: e.target.value })}
-              placeholder="https://example.com/webhook"
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setWebhookConfig({ ...webhookConfig, url: e.target.value })
+              }
+              placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
               sx={{ mb: 2 }}
               disabled={!webhookConfig.enabled}
             />
 
-            {/* 转发选项 */}
-            <Box display="flex" gap={2} mb={2}>
+            <Box display="flex" gap={2} flexWrap="wrap" mb={2}>
               <FormControlLabel
                 control={
                   <Switch
                     checked={webhookConfig.forward_sms}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, forward_sms: e.target.checked })}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setWebhookConfig({ ...webhookConfig, forward_sms: e.target.checked })
+                    }
                     disabled={!webhookConfig.enabled}
                   />
                 }
-                label="转发短信"
+                label="转发下行短信"
               />
               <FormControlLabel
                 control={
                   <Switch
                     checked={webhookConfig.forward_calls}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, forward_calls: e.target.checked })}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setWebhookConfig({ ...webhookConfig, forward_calls: e.target.checked })
+                    }
                     disabled={!webhookConfig.enabled}
                   />
                 }
-                label="转发来电"
+                label="转发来电记录"
               />
             </Box>
 
-            {/* Secret */}
             <TextField
               fullWidth
-              label="签名密钥 (可选)"
+              size="small"
+              label="HMAC 签名密钥 (可选)"
               value={webhookConfig.secret}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, secret: e.target.value })}
-              placeholder="用于验证 Webhook 请求的密钥"
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setWebhookConfig({ ...webhookConfig, secret: e.target.value })
+              }
               type="password"
               sx={{ mb: 2 }}
               disabled={!webhookConfig.enabled}
-              helperText="设置后将在请求头添加 X-Webhook-Signature"
+              helperText="配置后自动附带 X-Webhook-Signature 请求头"
             />
 
-            {/* 自定义请求头 */}
-            <Typography variant="subtitle2" gutterBottom>自定义请求头</Typography>
-            <Box display="flex" gap={1} mb={1}>
+            <Typography variant="subtitle2" gutterBottom>
+              附加 HTTP 请求头
+            </Typography>
+            <Box display="flex" gap={1} mb={1.5}>
               <TextField
                 size="small"
                 label="Header Key"
@@ -1030,9 +953,11 @@ export default function ConfigurationPage() {
                 sx={{ flex: 1 }}
               />
               <IconButton
+                aria-label="添加自定义请求头"
                 color="primary"
                 onClick={handleAddHeader}
                 disabled={!webhookConfig.enabled || !newHeaderKey.trim() || !newHeaderValue.trim()}
+                sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
               >
                 <Add />
               </IconButton>
@@ -1052,145 +977,100 @@ export default function ConfigurationPage() {
               </Box>
             )}
 
-            <Divider sx={{ my: 2 }} />
-
-            {/* Payload 模板配置 */}
-            <Typography variant="subtitle2" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              📝 Payload 模板
-              <Chip label="JSON" size="small" variant="outlined" />
-            </Typography>
-            
             <Alert severity="info" sx={{ mb: 2 }}>
-              <Typography variant="body2">
-                <strong>支持的模板变量：</strong><br/>
-                短信: <code>{'{{phone_number}}'}</code>, <code>{'{{content}}'}</code>, <code>{'{{timestamp}}'}</code>, <code>{'{{direction}}'}</code>, <code>{'{{status}}'}</code><br/>
-                通话: <code>{'{{phone_number}}'}</code>, <code>{'{{duration}}'}</code>, <code>{'{{start_time}}'}</code>, <code>{'{{end_time}}'}</code>, <code>{'{{answered}}'}</code>, <code>{'{{direction}}'}</code>
-              </Typography>
+              可用占位变量：<code>{'{{phone_number}}'}</code>, <code>{'{{content}}'}</code>,{' '}
+              <code>{'{{timestamp}}'}</code>, <code>{'{{direction}}'}</code>, <code>{'{{duration}}'}</code>,{' '}
+              <code>{'{{answered}}'}</code>
             </Alert>
 
-            {/* 短信模板 */}
             <TextField
               fullWidth
-              label="短信通知模板"
+              label="短信 JSON Payload 模板"
               value={webhookConfig.sms_template}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, sms_template: e.target.value })}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setWebhookConfig({ ...webhookConfig, sms_template: e.target.value })
+              }
               multiline
-              rows={6}
-              sx={{ mb: 2, fontFamily: 'monospace' }}
-              disabled={!webhookConfig.enabled}
-              placeholder={DEFAULT_SMS_TEMPLATE}
-              InputProps={{
-                sx: { fontFamily: 'monospace', fontSize: '0.85rem' }
-              }}
-            />
-
-            {/* 通话模板 */}
-            <TextField
-              fullWidth
-              label="通话通知模板"
-              value={webhookConfig.call_template}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setWebhookConfig({ ...webhookConfig, call_template: e.target.value })}
-              multiline
-              rows={6}
+              rows={5}
               sx={{ mb: 2 }}
               disabled={!webhookConfig.enabled}
-              placeholder={DEFAULT_CALL_TEMPLATE}
-              InputProps={{
-                sx: { fontFamily: 'monospace', fontSize: '0.85rem' }
-              }}
+              InputProps={{ sx: { fontFamily: AK_FONTS.tech, fontSize: '0.84rem' } }}
             />
 
-            {/* 重置模板按钮 */}
-            <Box display="flex" gap={1} mb={2}>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => setWebhookConfig({ 
-                  ...webhookConfig, 
-                  sms_template: DEFAULT_SMS_TEMPLATE,
-                  call_template: DEFAULT_CALL_TEMPLATE 
-                })}
-                disabled={!webhookConfig.enabled}
-              >
-                重置为默认模板 (飞书)
-              </Button>
-            </Box>
+            <TextField
+              fullWidth
+              label="通话 JSON Payload 模板"
+              value={webhookConfig.call_template}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setWebhookConfig({ ...webhookConfig, call_template: e.target.value })
+              }
+              multiline
+              rows={5}
+              sx={{ mb: 2 }}
+              disabled={!webhookConfig.enabled}
+              InputProps={{ sx: { fontFamily: AK_FONTS.tech, fontSize: '0.84rem' } }}
+            />
 
-            <Divider sx={{ my: 2 }} />
-
-            {/* 操作按钮 */}
-            <Box display="flex" gap={2}>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
               <Button
                 variant="contained"
-                fullWidth
+                color="warning"
                 onClick={() => void handleSaveWebhook()}
                 disabled={webhookLoading}
-                startIcon={webhookLoading ? <CircularProgress size={20} /> : undefined}
               >
-                {webhookLoading ? '保存中...' : '保存配置'}
+                {webhookLoading ? '保存中...' : '保存 Webhook 配置'}
               </Button>
               <Button
                 variant="outlined"
                 onClick={() => void handleTestWebhook()}
                 disabled={webhookTesting || !webhookConfig.enabled || !webhookConfig.url}
-                startIcon={webhookTesting ? <CircularProgress size={20} /> : <PlayArrow />}
+                startIcon={webhookTesting ? <CircularProgress size={16} /> : <PlayArrow />}
               >
-                {webhookTesting ? '测试中...' : '测试'}
+                发送测试报文
               </Button>
-            </Box>
-
-            <Alert severity="success" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>💡 提示</strong><br/>
-                点击"测试"按钮会使用短信模板发送一条模拟消息到 Webhook URL，可用于验证配置是否正确。
-              </Typography>
-            </Alert>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() =>
+                  setWebhookConfig({
+                    ...webhookConfig,
+                    sms_template: DEFAULT_SMS_TEMPLATE,
+                    call_template: DEFAULT_CALL_TEMPLATE,
+                  })
+                }
+                disabled={!webhookConfig.enabled}
+              >
+                恢复飞书默认模板
+              </Button>
+            </Stack>
           </AccordionDetails>
         </Accordion>
 
-        <Accordion
-          expanded={expanded === 'smsPush'}
-          onChange={handleAccordionChange('smsPush')}
-        >
+        {/* 5. SMS Push */}
+        <Accordion expanded={expanded === 'smsPush'} onChange={handleAccordionChange('smsPush')}>
           <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center" gap={1} width="100%">
-              <Sms color={smsPushConfig.enabled ? 'success' : 'primary'} />
-              <Typography fontWeight={600}>短信推送服务</Typography>
-              <Box flexGrow={1} />
-              <Chip
-                label={smsPushConfig.enabled ? currentSmsPushProvider.label : '未启用'}
-                color={smsPushConfig.enabled ? 'success' : 'default'}
-                size="small"
-                onClick={(e: MouseEvent) => e.stopPropagation()}
-              />
+            <Box display="flex" alignItems="center" gap={1.25} width="100%" pr={1}>
+              <Sms sx={{ color: AK_COLORS.primary }} />
+              <Typography fontWeight={700}>轻量验证码推送服务</Typography>
+              <Box sx={{ ml: 'auto' }}>
+                <StatusBadge
+                  label={smsPushConfig.enabled ? currentSmsPushProvider.label : '未启用'}
+                  tone={smsPushConfig.enabled ? 'on' : 'off'}
+                />
+              </Box>
             </Box>
           </AccordionSummary>
           <AccordionDetails>
-            <Typography variant="body2" color="text.secondary" paragraph>
-              适合 PushPlus、Server酱 Turbo、PushDeer、Bark、ntfy 这类轻量推送服务。
-              相比原始 Webhook，这里只需要填凭证和模板，更适合短信通知。
-            </Typography>
-
-            <Divider sx={{ my: 2 }} />
-
             <FormControlLabel
-              control={(
+              control={
                 <Switch
                   checked={smsPushConfig.enabled}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, enabled: e.target.checked })}
-                  color="success"
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setSmsPushConfig({ ...smsPushConfig, enabled: e.target.checked })
+                  }
                 />
-              )}
-              label={(
-                <Box>
-                  <Typography variant="body1" fontWeight={600}>
-                    {smsPushConfig.enabled ? '短信推送已启用' : '短信推送已禁用'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    仅针对短信生效，不影响原有来电 Webhook 转发
-                  </Typography>
-                </Box>
-              )}
+              }
+              label="启用 Bark / PushPlus / Server酱 / PushDeer / ntfy 即时短信推送"
               sx={{ mb: 2 }}
             />
 
@@ -1198,10 +1078,13 @@ export default function ConfigurationPage() {
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   select
-                  label="推送服务"
+                  label="推送通道"
                   value={smsPushConfig.provider}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => handleSmsPushProviderChange(e.target.value as SmsPushProvider)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    handleSmsPushProviderChange(e.target.value as SmsPushProvider)
+                  }
                   disabled={!smsPushConfig.enabled}
                 >
                   {SMS_PUSH_PROVIDER_OPTIONS.map((option) => (
@@ -1214,9 +1097,12 @@ export default function ConfigurationPage() {
               <Grid size={{ xs: 12, md: 8 }}>
                 <TextField
                   fullWidth
-                  label="服务地址"
+                  size="small"
+                  label="网关地址"
                   value={smsPushConfig.server_url}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, server_url: e.target.value })}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setSmsPushConfig({ ...smsPushConfig, server_url: e.target.value })
+                  }
                   disabled={!smsPushConfig.enabled}
                   helperText={`默认: ${currentSmsPushProvider.defaultServerUrl}`}
                 />
@@ -1224,107 +1110,92 @@ export default function ConfigurationPage() {
               <Grid size={{ xs: 12, md: currentSmsPushProvider.topicLabel ? 6 : 12 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label={currentSmsPushProvider.credentialLabel}
                   value={smsPushConfig.credential}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, credential: e.target.value })}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setSmsPushConfig({ ...smsPushConfig, credential: e.target.value })
+                  }
                   placeholder={currentSmsPushProvider.credentialPlaceholder}
                   disabled={!smsPushConfig.enabled}
                   type="password"
-                  helperText={currentSmsPushProvider.credentialRequired ? '该服务必须填写凭证' : '该服务可留空'}
                 />
               </Grid>
               {currentSmsPushProvider.topicLabel && (
                 <Grid size={{ xs: 12, md: 6 }}>
                   <TextField
                     fullWidth
+                    size="small"
                     label={currentSmsPushProvider.topicLabel}
                     value={smsPushConfig.topic}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, topic: e.target.value })}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setSmsPushConfig({ ...smsPushConfig, topic: e.target.value })
+                    }
                     placeholder={currentSmsPushProvider.topicPlaceholder}
                     disabled={!smsPushConfig.enabled}
-                    helperText={currentSmsPushProvider.topicRequired ? '当前服务必须填写主题' : '当前服务可留空'}
                   />
                 </Grid>
               )}
             </Grid>
 
-            <Alert severity="info" sx={{ mb: 2 }}>
-              <Typography variant="body2">
-                <strong>支持的模板变量：</strong>{' '}
-                <code>{'{{phone_number}}'}</code>, <code>{'{{content}}'}</code>, <code>{'{{timestamp}}'}</code>,
-                {' '}
-                <code>{'{{status}}'}</code>, <code>{'{{direction}}'}</code>
-              </Typography>
-            </Alert>
-
             <TextField
               fullWidth
-              label="通知标题模板"
+              size="small"
+              label="推送标题模板"
               value={smsPushConfig.title_template}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, title_template: e.target.value })}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setSmsPushConfig({ ...smsPushConfig, title_template: e.target.value })
+              }
               sx={{ mb: 2 }}
               disabled={!smsPushConfig.enabled}
-              placeholder={DEFAULT_SMS_PUSH_TITLE_TEMPLATE}
             />
 
             <TextField
               fullWidth
-              label="通知内容模板"
+              label="推送正文模板"
               value={smsPushConfig.body_template}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setSmsPushConfig({ ...smsPushConfig, body_template: e.target.value })}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setSmsPushConfig({ ...smsPushConfig, body_template: e.target.value })
+              }
               multiline
-              rows={6}
+              rows={5}
               sx={{ mb: 2 }}
               disabled={!smsPushConfig.enabled}
-              placeholder={DEFAULT_SMS_PUSH_BODY_TEMPLATE}
-              InputProps={{
-                sx: { fontFamily: 'monospace', fontSize: '0.85rem' },
-              }}
+              InputProps={{ sx: { fontFamily: AK_FONTS.tech, fontSize: '0.84rem' } }}
             />
 
-            <Box display="flex" gap={1} mb={2}>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => setSmsPushConfig({
-                  ...smsPushConfig,
-                  title_template: DEFAULT_SMS_PUSH_TITLE_TEMPLATE,
-                  body_template: DEFAULT_SMS_PUSH_BODY_TEMPLATE,
-                })}
-                disabled={!smsPushConfig.enabled}
-              >
-                重置默认模板
-              </Button>
-            </Box>
-
-            <Divider sx={{ my: 2 }} />
-
-            <Box display="flex" gap={2}>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
               <Button
                 variant="contained"
-                fullWidth
+                color="warning"
                 onClick={() => void handleSaveSmsPush()}
                 disabled={smsPushLoading}
-                startIcon={smsPushLoading ? <CircularProgress size={20} /> : undefined}
               >
-                {smsPushLoading ? '保存中...' : '保存配置'}
+                {smsPushLoading ? '保存中...' : '保存推送配置'}
               </Button>
               <Button
                 variant="outlined"
                 onClick={() => void handleTestSmsPush()}
                 disabled={smsPushTesting || !smsPushCanTest}
-                startIcon={smsPushTesting ? <CircularProgress size={20} /> : <PlayArrow />}
+                startIcon={smsPushTesting ? <CircularProgress size={16} /> : <PlayArrow />}
               >
-                {smsPushTesting ? '测试中...' : '测试'}
+                发送测试推送
               </Button>
-            </Box>
-
-            <Alert severity="success" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>💡 提示</strong><br />
-                测试会发送一条模拟短信，建议先确认凭证、服务地址和主题是否填写正确。
-              </Typography>
-            </Alert>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() =>
+                  setSmsPushConfig({
+                    ...smsPushConfig,
+                    title_template: DEFAULT_SMS_PUSH_TITLE_TEMPLATE,
+                    body_template: DEFAULT_SMS_PUSH_BODY_TEMPLATE,
+                  })
+                }
+                disabled={!smsPushConfig.enabled}
+              >
+                重置默认模板
+              </Button>
+            </Stack>
           </AccordionDetails>
         </Accordion>
       </Box>

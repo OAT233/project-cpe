@@ -2,21 +2,11 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-11-22 10:30:41
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:43:28
+ * @LastEditTime: 2026-12-06 12:55:00
  * @FilePath: /udx710-backend/frontend/src/components/Layout/TopBar.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
- */
-/*
- * @Author: 1orz cloudorzi@gmail.com
- * @Date: 2025-11-22 10:30:41
- * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:43:22
- * @FilePath: /udx710-backend/frontend/src/components/Layout/TopBar.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS dynamic route top bar with direct polling & theme controls (GPLv3)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
 import { useState } from 'react'
 import {
@@ -27,76 +17,51 @@ import {
   Box,
   Menu,
   MenuItem,
-  ListItemIcon,
-  ListItemText,
-  Divider,
+  Button,
+  Tooltip,
 } from '@mui/material'
 import {
   Menu as MenuIcon,
   Refresh as RefreshIcon,
-  MoreVert as MoreVertIcon,
-  Brightness4 as DarkModeIcon,
-  Brightness7 as LightModeIcon,
+  DarkModeOutlined as DarkModeIcon,
+  LightModeOutlined as LightModeIcon,
   Speed as SpeedIcon,
+  Check as CheckIcon,
 } from '@mui/icons-material'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useRefreshInterval } from '../../contexts/RefreshContext'
+import { AK_COLORS, AK_FONTS, type RouteMetaItem } from '../../styles/prtsTokens'
 
 interface TopBarProps {
   drawerWidth: number
   onMenuClick: () => void
   refreshInterval: number
   onRefreshIntervalChange: (interval: number) => void
+  routeMeta: RouteMetaItem
 }
+
+const REFRESH_OPTIONS = [
+  { value: 0, label: '手动刷新 (OFF)' },
+  { value: 1000, label: '1 秒轮询 (1S)' },
+  { value: 3000, label: '3 秒轮询 (3S)' },
+  { value: 5000, label: '5 秒轮询 (5S)' },
+  { value: 10000, label: '10 秒轮询 (10S)' },
+]
 
 export default function TopBar({
   drawerWidth,
   onMenuClick,
   refreshInterval,
   onRefreshIntervalChange,
+  routeMeta,
 }: TopBarProps) {
   const { mode, toggleTheme } = useTheme()
   const { triggerRefresh } = useRefreshInterval()
-  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const [refreshMenuAnchor, setRefreshMenuAnchor] = useState<null | HTMLElement>(null)
 
-  const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget)
-  }
-
-  const handleMenuClose = () => {
-    setAnchorEl(null)
-  }
-
-  const handleRefreshMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
-    setRefreshMenuAnchor(event.currentTarget)
-  }
-
-  const handleRefreshMenuClose = () => {
-    setRefreshMenuAnchor(null)
-  }
-
-  const handleRefreshIntervalChange = (interval: number) => {
-    onRefreshIntervalChange(interval)
-    handleRefreshMenuClose()
-  }
-
-  const handleRefresh = () => {
-    triggerRefresh()
-  }
-
-  const handleThemeToggle = () => {
-    toggleTheme()
-    handleMenuClose()
-  }
-
-  const getRefreshLabel = () => {
-    if (refreshInterval === 0) return '手动'
-    if (refreshInterval === 1000) return '1秒'
-    if (refreshInterval === 3000) return '3秒'
-    if (refreshInterval === 5000) return '5秒'
-    if (refreshInterval === 10000) return '10秒'
-    return `${refreshInterval / 1000}秒`
+  const getCompactRefreshLabel = () => {
+    if (refreshInterval <= 0) return 'SYNC: OFF'
+    return `SYNC: ${refreshInterval / 1000}S`
   }
 
   return (
@@ -107,147 +72,158 @@ export default function TopBar({
         ml: { sm: `${drawerWidth}px` },
       }}
     >
-      <Toolbar sx={{ minHeight: { xs: 56, sm: 64 } }}>
-        {/* 菜单折叠按钮 - 所有屏幕尺寸都可见 */}
+      <Toolbar
+        sx={{
+          minHeight: { xs: 56, sm: 60 },
+          px: { xs: 1.5, sm: 2.5 },
+          gap: 1,
+        }}
+      >
         <IconButton
           color="inherit"
-          aria-label="切换侧边栏"
+          aria-label="切换侧边导航栏"
           edge="start"
           onClick={onMenuClick}
-          sx={{ mr: 2 }}
+          sx={{
+            borderRadius: '3px',
+            border: '1px solid var(--border-subtle)',
+            width: 36,
+            height: 36,
+          }}
         >
-          <MenuIcon />
+          <MenuIcon fontSize="small" />
         </IconButton>
 
-        {/* 标题 */}
-        <Typography
-          variant="h6"
-          noWrap
-          component="div"
+        {/* Active Route Telemetry Title */}
+        <Box
           sx={{
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: 1.25,
             flexGrow: 1,
-            fontSize: { xs: '1rem', sm: '1.25rem' },
+            minWidth: 0,
+            ml: 0.5,
           }}
         >
-          控制面板
-        </Typography>
-
-        {/* 右侧按钮组 */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 } }}>
-          {/* 刷新按钮 - 始终显示 */}
-          <IconButton
-            color="inherit"
-            onClick={handleRefresh}
-            title="刷新页面"
-            sx={{ display: { xs: 'inline-flex', sm: 'inline-flex' } }}
+          <Typography
+            component="span"
+            sx={{
+              display: { xs: 'none', md: 'inline-block' },
+              fontFamily: AK_FONTS.display,
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+              color: AK_COLORS.primary,
+              flexShrink: 0,
+            }}
           >
-            <RefreshIcon />
-          </IconButton>
-
-          {/* 更多选项按钮 - 折叠其他功能 */}
-          <IconButton
-            color="inherit"
-            onClick={handleMenuOpen}
-            title="更多选项"
-            sx={{ display: { xs: 'inline-flex', sm: 'inline-flex' } }}
+            {routeMeta.sectorCode}
+          </Typography>
+          <Typography
+            component="span"
+            noWrap
+            sx={{
+              fontWeight: 700,
+              fontSize: { xs: '1rem', sm: '1.05rem' },
+              letterSpacing: '0.03em',
+            }}
           >
-            <MoreVertIcon />
-          </IconButton>
+            {routeMeta.label}
+          </Typography>
         </Box>
 
-        {/* 更多选项菜单 */}
-        <Menu
-          anchorEl={anchorEl}
-          open={Boolean(anchorEl)}
-          onClose={handleMenuClose}
-          anchorOrigin={{
-            vertical: 'bottom',
-            horizontal: 'right',
-          }}
-          transformOrigin={{
-            vertical: 'top',
-            horizontal: 'right',
-          }}
-          PaperProps={{
-            sx: {
-              minWidth: 200,
-              mt: 1,
-            },
-          }}
-        >
-          {/* 主题切换 */}
-          <MenuItem onClick={handleThemeToggle}>
-            <ListItemIcon>
-              {mode === 'dark' ? <LightModeIcon fontSize="small" /> : <DarkModeIcon fontSize="small" />}
-            </ListItemIcon>
-            <ListItemText>{mode === 'dark' ? '浅色模式' : '深色模式'}</ListItemText>
-          </MenuItem>
+        {/* Direct Polling Selector */}
+        <Tooltip title="调整自动轮询周期">
+          <Button
+            size="small"
+            variant="outlined"
+            aria-label="调整自动轮询周期"
+            onClick={(e) => setRefreshMenuAnchor(e.currentTarget)}
+            startIcon={<SpeedIcon sx={{ fontSize: 16, color: refreshInterval > 0 ? AK_COLORS.brandYellow : 'text.disabled' }} />}
+            sx={{
+              fontFamily: AK_FONTS.tech,
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              letterSpacing: '0.04em',
+              height: 32,
+              px: 1.25,
+            }}
+          >
+            {getCompactRefreshLabel()}
+          </Button>
+        </Tooltip>
 
-          <Divider />
+        {/* Direct Manual Refresh */}
+        <Tooltip title="立即同步当前页数据">
+          <IconButton
+            color="inherit"
+            aria-label="立即刷新数据"
+            onClick={triggerRefresh}
+            sx={{
+              borderRadius: '3px',
+              border: '1px solid var(--border-subtle)',
+              width: 32,
+              height: 32,
+            }}
+          >
+            <RefreshIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
 
-          {/* 刷新频率 */}
-          <MenuItem onClick={handleRefreshMenuOpen}>
-            <ListItemIcon>
-              <SpeedIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText
-              primary="刷新频率"
-              secondary={getRefreshLabel()}
-              secondaryTypographyProps={{ variant: 'caption' }}
-            />
-          </MenuItem>
-        </Menu>
+        {/* Direct Light/Dark Theme Switch */}
+        <Tooltip title={mode === 'dark' ? '切换至白昼蓝图模式' : '切换至暗夜终端模式'}>
+          <IconButton
+            color="inherit"
+            aria-label={mode === 'dark' ? '切换至浅色模式' : '切换至深色模式'}
+            onClick={toggleTheme}
+            sx={{
+              borderRadius: '3px',
+              border: '1px solid var(--border-subtle)',
+              width: 32,
+              height: 32,
+              color: mode === 'dark' ? AK_COLORS.brandYellow : AK_COLORS.primary,
+            }}
+          >
+            {mode === 'dark' ? <LightModeIcon fontSize="small" /> : <DarkModeIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
 
-        {/* 刷新频率子菜单 */}
         <Menu
           anchorEl={refreshMenuAnchor}
           open={Boolean(refreshMenuAnchor)}
-          onClose={handleRefreshMenuClose}
-          anchorOrigin={{
-            vertical: 'top',
-            horizontal: 'left',
-          }}
-          transformOrigin={{
-            vertical: 'top',
-            horizontal: 'right',
-          }}
+          onClose={() => setRefreshMenuAnchor(null)}
           PaperProps={{
             sx: {
-              minWidth: 150,
+              minWidth: 180,
+              border: '1px solid var(--border-hairline)',
+              borderTop: `2px solid ${AK_COLORS.primary}`,
+              borderRadius: '5px 5px 0 0',
             },
           }}
         >
-          <MenuItem
-            selected={refreshInterval === 1000}
-            onClick={() => handleRefreshIntervalChange(1000)}
-          >
-            1秒/次
-          </MenuItem>
-          <MenuItem
-            selected={refreshInterval === 3000}
-            onClick={() => handleRefreshIntervalChange(3000)}
-          >
-            3秒/次
-          </MenuItem>
-          <MenuItem
-            selected={refreshInterval === 5000}
-            onClick={() => handleRefreshIntervalChange(5000)}
-          >
-            5秒/次
-          </MenuItem>
-          <MenuItem
-            selected={refreshInterval === 10000}
-            onClick={() => handleRefreshIntervalChange(10000)}
-          >
-            10秒/次
-          </MenuItem>
-          <Divider />
-          <MenuItem
-            selected={refreshInterval === 0}
-            onClick={() => handleRefreshIntervalChange(0)}
-          >
-            手动刷新
-          </MenuItem>
+          {REFRESH_OPTIONS.map((opt) => {
+            const active = refreshInterval === opt.value
+            return (
+              <MenuItem
+                key={opt.value}
+                selected={active}
+                onClick={() => {
+                  onRefreshIntervalChange(opt.value)
+                  setRefreshMenuAnchor(null)
+                }}
+                sx={{
+                  fontFamily: AK_FONTS.cjk,
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 2,
+                }}
+              >
+                <span>{opt.label}</span>
+                {active && <CheckIcon sx={{ fontSize: 16, color: AK_COLORS.primary }} />}
+              </MenuItem>
+            )
+          })}
         </Menu>
       </Toolbar>
     </AppBar>

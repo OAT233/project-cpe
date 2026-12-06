@@ -2,30 +2,28 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 09:19:05
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:57
+ * @LastEditTime: 2026-12-06 13:10:00
  * @FilePath: /udx710-backend/frontend/src/pages/OtaUpdate.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS Firmware Overwrite page (Modified 2026-12-06: drag-drop zone, warning severity, StatusBadge)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type DragEvent } from 'react'
 import {
   Box,
   Typography,
   Card,
   CardContent,
+  CardHeader,
   Button,
-  CircularProgress,
   Alert,
   AlertTitle,
-  Chip,
   Stack,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableRow,
-  Paper,
   LinearProgress,
   Dialog,
   DialogTitle,
@@ -46,19 +44,23 @@ import {
   RestartAlt,
 } from '@mui/icons-material'
 import { api } from '../api'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '../styles/prtsTokens'
 import type { OtaStatusResponse, OtaUploadResponse } from '../api/types'
 
 export default function OtaUpdate() {
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  
+
   const [status, setStatus] = useState<OtaStatusResponse | null>(null)
   const [uploadResult, setUploadResult] = useState<OtaUploadResponse | null>(null)
   const [confirmDialog, setConfirmDialog] = useState<'apply' | 'cancel' | null>(null)
-  
+
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const loadStatus = useCallback(async () => {
@@ -78,16 +80,12 @@ export default function OtaUpdate() {
     void loadStatus()
   }, [loadStatus])
 
-  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    // 验证文件类型（支持 tar.gz 和 zip 格式）
+  const processUploadFile = async (file: File) => {
     const validExtensions = ['.tar.gz', '.tgz', '.zip']
-    const isValid = validExtensions.some(ext => file.name.endsWith(ext))
-    
+    const isValid = validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext))
+
     if (!isValid) {
-      setError('请上传 .tar.gz 或 .zip 格式的 OTA 更新包')
+      setError('仅支持上传 .tar.gz、.tgz 或 .zip 格式的 OTA 更新包')
       return
     }
 
@@ -101,9 +99,9 @@ export default function OtaUpdate() {
       if (res.status === 'ok' && res.data) {
         setUploadResult(res.data)
         if (res.data.validation.valid) {
-          setSuccess('OTA 包上传成功，验证通过')
+          setSuccess('OTA 更新包上传成功，完整性与架构校验通过')
         } else {
-          setError('OTA 包验证失败：' + (res.data.validation.error || '未知错误'))
+          setError('OTA 包校验未通过：' + (res.data.validation.error || '未知校验错误'))
         }
         await loadStatus()
       } else {
@@ -113,10 +111,25 @@ export default function OtaUpdate() {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setUploading(false)
-      // 清空文件选择
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
+    }
+  }
+
+  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    await processUploadFile(file)
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setIsDragging(false)
+    if (uploading) return
+    const file = event.dataTransfer.files?.[0]
+    if (file) {
+      void processUploadFile(file)
     }
   }
 
@@ -129,9 +142,10 @@ export default function OtaUpdate() {
     try {
       const res = await api.applyOta(restartNow)
       if (res.status === 'ok') {
-        setSuccess(restartNow 
-          ? '更新已应用，系统即将重启...' 
-          : '更新已应用，请手动重启服务生效'
+        setSuccess(
+          restartNow
+            ? '更新已写入，后台服务即将自动重启...'
+            : '更新已写入磁盘，请稍后手动重启服务生效'
         )
         setUploadResult(null)
         await loadStatus()
@@ -153,48 +167,42 @@ export default function OtaUpdate() {
     try {
       const res = await api.cancelOta()
       if (res.status === 'ok') {
-        setSuccess('已取消待安装的更新')
+        setSuccess('已清理暂存区中的待安装更新包')
         setUploadResult(null)
         await loadStatus()
       } else {
-        setError(res.message || '取消失败')
+        setError(res.message || '取消更新失败')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    )
-  }
-
   return (
     <Box>
-      {/* 页面标题 */}
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Box>
-          <Typography variant="h4" gutterBottom fontWeight={600}>
-            OTA 更新
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            上传并安装系统更新包
-          </Typography>
-        </Box>
-        <Button
-          variant="outlined"
-          startIcon={<Refresh />}
-          onClick={() => void loadStatus()}
-          disabled={loading}
-        >
-          刷新状态
-        </Button>
-      </Box>
+      <PageHeader
+        sectorCode="08 // FIRMWARE OVERWRITE"
+        title="OTA 更新"
+        subtitle="上传、校验并热替换 UDX710 前后端固件包"
+        actions={
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<Refresh fontSize="small" />}
+            onClick={() => void loadStatus()}
+            disabled={loading}
+          >
+            刷新状态
+          </Button>
+        }
+      />
 
-      {/* 错误/成功提示 */}
+      {loading && (
+        <Box sx={{ mb: 2 }}>
+          <LinearProgress />
+        </Box>
+      )}
+
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
@@ -206,27 +214,31 @@ export default function OtaUpdate() {
         </Alert>
       )}
 
-      <Stack spacing={3}>
-        {/* 当前版本信息 */}
+      <Stack spacing={2.5}>
+        {/* Current Firmware Card */}
         <Card>
+          <CardHeader
+            avatar={<Info sx={{ color: AK_COLORS.primary }} />}
+            title="当前运行固件"
+          />
           <CardContent>
-            <Box display="flex" alignItems="center" gap={1} mb={2}>
-              <Info color="primary" />
-              <Typography variant="h6">当前版本</Typography>
-            </Box>
             <TableContainer>
               <Table size="small">
                 <TableBody>
                   <TableRow>
-                    <TableCell component="th" sx={{ width: 150 }}>版本号</TableCell>
+                    <TableCell component="th" scope="row" sx={{ width: 160 }}>运行版本号</TableCell>
                     <TableCell>
-                      <Chip label={status?.current_version || 'N/A'} color="primary" size="small" />
+                      <StatusBadge
+                        label={status?.current_version ? `v${status.current_version}` : '—'}
+                        tone="selected"
+                        showDot={false}
+                      />
                     </TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell component="th">Commit</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace' }}>
-                      {status?.current_commit || 'N/A'}
+                    <TableCell component="th" scope="row">Git Commit</TableCell>
+                    <TableCell sx={{ fontFamily: AK_FONTS.tech, fontWeight: 600 }}>
+                      {status?.current_commit || '—'}
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -235,52 +247,47 @@ export default function OtaUpdate() {
           </CardContent>
         </Card>
 
-        {/* 待安装更新 */}
+        {/* Staged Pending Update */}
         {status?.pending_update && status.pending_meta && (
-          <Card sx={{ borderColor: 'warning.main', borderWidth: 2, borderStyle: 'solid' }}>
+          <Card sx={{ borderColor: AK_COLORS.confirmGold, borderTop: `3px solid ${AK_COLORS.confirmGold}` }}>
+            <CardHeader
+              avatar={<Warning sx={{ color: AK_COLORS.confirmGold }} />}
+              title="暂存区待安装更新包"
+              action={<StatusBadge label={`v${status.pending_meta.version}`} tone="gold" showDot={false} />}
+            />
             <CardContent>
-              <Box display="flex" alignItems="center" gap={1} mb={2}>
-                <Warning color="warning" />
-                <Typography variant="h6">待安装更新</Typography>
-                <Chip 
-                  label={status.pending_meta.version} 
-                  color="warning" 
-                  size="small" 
-                  sx={{ ml: 1 }}
-                />
-              </Box>
               <TableContainer>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell component="th" sx={{ width: 150 }}>版本号</TableCell>
-                      <TableCell>{status.pending_meta.version}</TableCell>
+                      <TableCell component="th" scope="row" sx={{ width: 160 }}>目标版本</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700 }}>{status.pending_meta.version}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">Commit</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>{status.pending_meta.commit}</TableCell>
+                      <TableCell component="th" scope="row">Commit</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{status.pending_meta.commit}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">构建时间</TableCell>
-                      <TableCell>{status.pending_meta.build_time}</TableCell>
+                      <TableCell component="th" scope="row">构建时间</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{status.pending_meta.build_time}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">架构</TableCell>
-                      <TableCell>{status.pending_meta.arch}</TableCell>
+                      <TableCell component="th" scope="row">目标架构</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{status.pending_meta.arch}</TableCell>
                     </TableRow>
                   </TableBody>
                 </Table>
               </TableContainer>
               <Divider sx={{ my: 2 }} />
-              <Stack direction="row" spacing={2}>
+              <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
                 <Button
                   variant="contained"
-                  color="success"
+                  color="warning"
                   startIcon={<SystemUpdateAlt />}
                   onClick={() => setConfirmDialog('apply')}
                   disabled={applying}
                 >
-                  {applying ? <CircularProgress size={20} /> : '应用更新'}
+                  {applying ? '写入中...' : '确认写入更新'}
                 </Button>
                 <Button
                   variant="outlined"
@@ -288,24 +295,23 @@ export default function OtaUpdate() {
                   startIcon={<Cancel />}
                   onClick={() => setConfirmDialog('cancel')}
                 >
-                  取消更新
+                  丢弃暂存包
                 </Button>
               </Stack>
             </CardContent>
           </Card>
         )}
 
-        {/* 上传新版本 */}
+        {/* Upload Zone */}
         <Card>
+          <CardHeader
+            avatar={<CloudUpload sx={{ color: AK_COLORS.primary }} />}
+            title="上传固件更新包"
+          />
           <CardContent>
-            <Box display="flex" alignItems="center" gap={1} mb={2}>
-              <CloudUpload color="primary" />
-              <Typography variant="h6">上传更新包</Typography>
-            </Box>
-            
-            <Alert severity="info" sx={{ mb: 2 }}>
-              <AlertTitle>OTA 更新包格式</AlertTitle>
-              请上传 <code>.tar.gz</code> 格式的 OTA 更新包. 错误的包会导致系统无法启动.
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <AlertTitle>刷写安全警示</AlertTitle>
+              请仅上传为 <code>aarch64-unknown-linux-musl</code> 架构打包的标准 <code>.tar.gz</code> 固件包；刷入不匹配的二进制可能导致管理后台无法启动。
             </Alert>
 
             <input
@@ -315,16 +321,44 @@ export default function OtaUpdate() {
               style={{ display: 'none' }}
               onChange={(e) => void handleFileSelect(e)}
             />
-            
-            <Button
-              variant="contained"
-              startIcon={uploading ? <CircularProgress size={20} color="inherit" /> : <CloudUpload />}
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              size="large"
+
+            <Box
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (!uploading) setIsDragging(true)
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => {
+                if (!uploading) fileInputRef.current?.click()
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
+              aria-label="选择或拖拽上传 OTA 固件更新包"
+              sx={{
+                p: 4,
+                textAlign: 'center',
+                cursor: uploading ? 'not-allowed' : 'pointer',
+                bgcolor: isDragging ? 'rgba(0, 152, 220, 0.14)' : 'var(--bg-panel-deep)',
+                border: `2px dashed ${isDragging ? AK_COLORS.primary : 'var(--border-hairline)'}`,
+                borderRadius: '5px 5px 0 0',
+                transition: 'border-color 0.15s ease, background-color 0.15s ease',
+              }}
             >
-              {uploading ? '上传中...' : '选择更新包'}
-            </Button>
+              <CloudUpload sx={{ fontSize: 38, color: AK_COLORS.primary, mb: 1 }} />
+              <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+                {uploading ? '正在传输并校验固件包...' : '点击选择或将 OTA 包拖拽至此区域'}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ fontFamily: AK_FONTS.tech }}>
+                SUPPORTED: .tar.gz / .tgz / .zip · MAX 50 MB
+              </Typography>
+            </Box>
 
             {uploading && (
               <Box sx={{ mt: 2 }}>
@@ -334,85 +368,79 @@ export default function OtaUpdate() {
           </CardContent>
         </Card>
 
-        {/* 上传结果 */}
+        {/* Validation Result */}
         {uploadResult && (
           <Card>
-            <CardContent>
-              <Box display="flex" alignItems="center" gap={1} mb={2}>
-                {uploadResult.validation.valid ? (
-                  <CheckCircle color="success" />
+            <CardHeader
+              avatar={
+                uploadResult.validation.valid ? (
+                  <CheckCircle sx={{ color: AK_COLORS.accentGreen }} />
                 ) : (
-                  <ErrorIcon color="error" />
-                )}
-                <Typography variant="h6">
-                  验证结果
-                </Typography>
-                <Chip 
-                  label={uploadResult.validation.valid ? '通过' : '失败'}
-                  color={uploadResult.validation.valid ? 'success' : 'error'}
-                  size="small"
+                  <ErrorIcon sx={{ color: AK_COLORS.dangerRed }} />
+                )
+              }
+              title="镜像完整性校验报告"
+              action={
+                <StatusBadge
+                  label={uploadResult.validation.valid ? '校验通过' : '校验失败'}
+                  tone={uploadResult.validation.valid ? 'on' : 'danger'}
+                  mono={false}
                 />
-              </Box>
-              
-              <TableContainer component={Paper} variant="outlined">
+              }
+            />
+            <CardContent>
+              <TableContainer>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell component="th" sx={{ width: 180 }}>版本号</TableCell>
-                      <TableCell>{uploadResult.meta.version}</TableCell>
+                      <TableCell component="th" scope="row" sx={{ width: 160 }}>镜像版本</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700 }}>{uploadResult.meta.version}</TableCell>
                       <TableCell align="right">
-                        {uploadResult.validation.is_newer ? (
-                          <Chip label="新版本" color="success" size="small" />
-                        ) : (
-                          <Chip label="旧版本或相同" color="warning" size="small" />
-                        )}
+                        <StatusBadge
+                          label={uploadResult.validation.is_newer ? '新版本' : '同版本/旧版'}
+                          tone={uploadResult.validation.is_newer ? 'on' : 'warning'}
+                          mono={false}
+                        />
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">Commit</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }} colSpan={2}>
+                      <TableCell component="th" scope="row">Commit</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }} colSpan={2}>
                         {uploadResult.meta.commit}
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">构建时间</TableCell>
-                      <TableCell colSpan={2}>{uploadResult.meta.build_time}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell component="th">二进制 MD5</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
+                      <TableCell component="th" scope="row">后端二进制 MD5</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.78rem' }}>
                         {uploadResult.meta.binary_md5}
                       </TableCell>
                       <TableCell align="right">
-                        {uploadResult.validation.binary_md5_match ? (
-                          <CheckCircle color="success" fontSize="small" />
-                        ) : (
-                          <ErrorIcon color="error" fontSize="small" />
-                        )}
+                        <StatusBadge
+                          label={uploadResult.validation.binary_md5_match ? 'MD5 吻合' : 'MD5 异常'}
+                          tone={uploadResult.validation.binary_md5_match ? 'on' : 'danger'}
+                        />
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">前端 MD5</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
+                      <TableCell component="th" scope="row">前端静态包 MD5</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech, fontSize: '0.78rem' }}>
                         {uploadResult.meta.frontend_md5}
                       </TableCell>
                       <TableCell align="right">
-                        {uploadResult.validation.frontend_md5_match ? (
-                          <CheckCircle color="success" fontSize="small" />
-                        ) : (
-                          <ErrorIcon color="error" fontSize="small" />
-                        )}
+                        <StatusBadge
+                          label={uploadResult.validation.frontend_md5_match ? 'MD5 吻合' : 'MD5 异常'}
+                          tone={uploadResult.validation.frontend_md5_match ? 'on' : 'danger'}
+                        />
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell component="th">架构</TableCell>
-                      <TableCell>{uploadResult.meta.arch}</TableCell>
+                      <TableCell component="th" scope="row">CPU 架构</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{uploadResult.meta.arch}</TableCell>
                       <TableCell align="right">
-                        {uploadResult.validation.arch_match ? (
-                          <CheckCircle color="success" fontSize="small" />
-                        ) : (
-                          <ErrorIcon color="error" fontSize="small" />
-                        )}
+                        <StatusBadge
+                          label={uploadResult.validation.arch_match ? '架构匹配' : '架构不符'}
+                          tone={uploadResult.validation.arch_match ? 'on' : 'danger'}
+                        />
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -429,57 +457,46 @@ export default function OtaUpdate() {
         )}
       </Stack>
 
-      {/* 确认对话框 - 应用更新 */}
       <Dialog open={confirmDialog === 'apply'} onClose={() => setConfirmDialog(null)}>
-        <DialogTitle>确认应用更新</DialogTitle>
+        <DialogTitle>确认执行固件覆写</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            确定要应用此更新吗？更新将替换当前的后端程序和前端文件。
+            即将使用暂存区固件替换当前运行中的 <code>udx710</code> 后端程序与 <code>www</code> 前端资源。
           </DialogContentText>
           <Alert severity="warning" sx={{ mt: 2 }}>
-            建议在应用更新后重启服务以确保更新完全生效。
+            推荐选择「应用并重启」，系统将在约 30 秒内完成重启并加载新固件。
           </Alert>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmDialog(null)}>取消</Button>
-          <Button 
-            onClick={() => void handleApply(false)} 
-            variant="outlined"
-            color="primary"
-          >
-            仅应用（稍后重启）
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button variant="outlined" onClick={() => setConfirmDialog(null)}>取消</Button>
+          <Button variant="outlined" onClick={() => void handleApply(false)}>
+            仅替换文件
           </Button>
-          <Button 
-            onClick={() => void handleApply(true)} 
+          <Button
             variant="contained"
-            color="success"
+            color="warning"
             startIcon={<RestartAlt />}
+            onClick={() => void handleApply(true)}
           >
             应用并重启
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* 确认对话框 - 取消更新 */}
       <Dialog open={confirmDialog === 'cancel'} onClose={() => setConfirmDialog(null)}>
-        <DialogTitle>确认取消更新</DialogTitle>
+        <DialogTitle>丢弃暂存更新包</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            确定要取消待安装的更新吗？这将删除已上传的更新包。
+            确定要清理已上传至暂存区的固件更新包吗？
           </DialogContentText>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmDialog(null)}>返回</Button>
-          <Button 
-            onClick={() => void handleCancel()} 
-            variant="contained"
-            color="error"
-          >
-            确认取消
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setConfirmDialog(null)}>返回</Button>
+          <Button variant="contained" color="error" onClick={() => void handleCancel()}>
+            确认丢弃
           </Button>
         </DialogActions>
       </Dialog>
     </Box>
   )
 }
-

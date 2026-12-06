@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
+ * Modified 2026-12-06: PRTS Boot Sequence editor — fixed flex button wrapping & comment quote false-positives (GPLv3).
+ */
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import {
   Alert,
@@ -6,10 +10,10 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
+  CardHeader,
   CircularProgress,
-  Divider,
   FormControlLabel,
+  LinearProgress,
   Paper,
   Snackbar,
   Stack,
@@ -31,9 +35,13 @@ import {
   RocketLaunch,
   Save,
   WarningAmber,
+  DeleteOutline,
 } from '@mui/icons-material'
 import { api } from '../api'
 import ErrorSnackbar from '../components/ErrorSnackbar'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '../styles/prtsTokens'
 
 const FORMAT_CHECK_ENABLED_KEY = 'init-script-format-check-enabled'
 
@@ -64,7 +72,7 @@ const SENSITIVE_COMMAND_RULES: SensitiveCommandRule[] = [
   { label: 'poweroff', reason: '会触发设备关机', pattern: /\bpoweroff\b/i },
   { label: 'halt', reason: '会停止系统服务或关机', pattern: /\bhalt\b/i },
   { label: 'kill', reason: '可能终止关键进程', pattern: /\bkill(?:all)?\b/i },
-  { label: 'iptables', reason: '会修改防火墙规则', pattern: /\biptables\b/i },
+  { label: 'iptables', reason: '会修改内核防火墙规则', pattern: /\bip6?tables\b/i },
   { label: 'ifconfig down', reason: '可能直接关闭网络接口', pattern: /\bifconfig\b.*\bdown\b/i },
   { label: 'ip link set down', reason: '可能直接关闭网络接口', pattern: /\bip\s+link\s+set\b.*\bdown\b/i },
   { label: 'mount remount', reason: '会修改文件系统挂载状态', pattern: /\bmount\b.*\bremount\b/i },
@@ -72,10 +80,7 @@ const SENSITIVE_COMMAND_RULES: SensitiveCommandRule[] = [
 ]
 
 function readStoredBoolean(key: string): boolean | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
+  if (typeof window === 'undefined') return null
   const value = localStorage.getItem(key)
   if (value === 'true') return true
   if (value === 'false') return false
@@ -87,59 +92,68 @@ function formatLineNumbers(lineNumbers: number[]): string {
   return lineNumbers.length > 5 ? `${preview} 等 ${lineNumbers.length} 行` : preview
 }
 
-function getCheckableLines(script: string): string[] {
+/**
+ * Strip full-line # comments and inline trailing # comments outside quotes
+ */
+function stripShellComments(script: string): string[] {
   return script
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('#'))
+    .map((raw) => {
+      const trimmed = raw.trim()
+      if (!trimmed || trimmed.startsWith('#')) return ''
+      let inSingle = false
+      let inDouble = false
+      for (let i = 0; i < raw.length; i += 1) {
+        const ch = raw[i]
+        const prev = i > 0 ? raw[i - 1] : ''
+        if (ch === "'" && !inDouble) {
+          inSingle = !inSingle
+        } else if (ch === '"' && !inSingle && prev !== '\\') {
+          inDouble = !inDouble
+        } else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(prev))) {
+          return raw.slice(0, i).trim()
+        }
+      }
+      return trimmed
+    })
+    .filter((line) => line.length > 0)
 }
 
 function countKeywordMatches(lines: string[], keyword: string): number {
   const pattern = new RegExp(`\\b${keyword}\\b`, 'g')
-
-  return lines.reduce((count, line) => {
-    return count + (line.match(pattern)?.length ?? 0)
-  }, 0)
+  return lines.reduce((count, line) => count + (line.match(pattern)?.length ?? 0), 0)
 }
 
-function countUnescapedQuotes(script: string, quote: '"' | "'"): number {
+function countUnescapedQuotes(codeWithoutComments: string, quote: '"' | "'"): number {
   let count = 0
-
-  for (let index = 0; index < script.length; index += 1) {
-    if (script[index] !== quote) {
-      continue
-    }
-
+  for (let index = 0; index < codeWithoutComments.length; index += 1) {
+    if (codeWithoutComments[index] !== quote) continue
     let slashCount = 0
-    for (let cursor = index - 1; cursor >= 0 && script[cursor] === '\\'; cursor -= 1) {
+    for (let cursor = index - 1; cursor >= 0 && codeWithoutComments[cursor] === '\\'; cursor -= 1) {
       slashCount += 1
     }
-
     if (slashCount % 2 === 0) {
       count += 1
     }
   }
-
   return count
 }
 
 function analyzeScriptFormat(script: string): ScriptNotice[] {
   const notices: ScriptNotice[] = []
-
-  if (!script.trim()) {
-    return notices
-  }
+  if (!script.trim()) return notices
 
   if (script.includes('\r')) {
     notices.push({
-      title: '检测到 Windows 换行符',
-      description: '当前脚本包含 CRLF 换行，设备端 shell 更适合使用 LF 换行。',
+      title: '检测到 Windows 换行符 (CRLF)',
+      description: '当前脚本包含 CRLF 换行，Linux BusyBox ash 需要使用 LF 换行。',
       severity: 'warning',
     })
   }
 
   const lines = script.split('\n')
-  const checkableLines = getCheckableLines(script)
+  const checkableLines = stripShellComments(script)
+  const strippedCode = checkableLines.join('\n')
 
   const trailingWhitespaceLines = lines.reduce<number[]>((result, line, index) => {
     if (/[ \t]+$/.test(line)) {
@@ -150,24 +164,24 @@ function analyzeScriptFormat(script: string): ScriptNotice[] {
 
   if (trailingWhitespaceLines.length > 0) {
     notices.push({
-      title: '检测到行尾空格',
-      description: `第 ${formatLineNumbers(trailingWhitespaceLines)} 存在多余空格或制表符。`,
+      title: '检测到行尾多余空白',
+      description: `第 ${formatLineNumbers(trailingWhitespaceLines)} 行末尾存在多余空格或制表符。`,
       severity: 'info',
     })
   }
 
-  if (countUnescapedQuotes(script, '"') % 2 !== 0) {
+  if (countUnescapedQuotes(strippedCode, '"') % 2 !== 0) {
     notices.push({
       title: '双引号可能未闭合',
-      description: '检测到未配对的双引号，建议检查 echo、变量拼接和命令替换语句。',
+      description: '在非注释语句中检测到未配对的双引号，建议检查变量拼接与字符串字面量。',
       severity: 'warning',
     })
   }
 
-  if (countUnescapedQuotes(script, "'") % 2 !== 0) {
+  if (countUnescapedQuotes(strippedCode, "'") % 2 !== 0) {
     notices.push({
       title: '单引号可能未闭合',
-      description: '检测到未配对的单引号，建议检查字符串字面量是否完整。',
+      description: '在非注释语句中检测到未配对的单引号，建议检查字符串字面量是否完整。',
       severity: 'warning',
     })
   }
@@ -184,39 +198,31 @@ function analyzeScriptFormat(script: string): ScriptNotice[] {
 
     if (startCount !== endCount) {
       notices.push({
-        title: `${label} 数量不平衡`,
-        description: `${startKeyword} 共 ${startCount} 个，${endKeyword} 共 ${endCount} 个，建议检查控制流是否完整。`,
+        title: `${label} 控制块不平衡`,
+        description: `${startKeyword} 共 ${startCount} 处，${endKeyword} 共 ${endCount} 处，建议检查分支闭合。`,
         severity: 'warning',
       })
     }
   }
 
-  const continuationLines = lines.reduce<number[]>((result, line, index) => {
+  // Only warn on dangling continuation at EOF or before an empty line
+  const danglingContinuationLines = lines.reduce<number[]>((result, line, index) => {
     const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) {
-      return result
-    }
-
+    if (!trimmed || trimmed.startsWith('#')) return result
     if (/(?:&&|\|\||\||\\)$/.test(trimmed)) {
-      result.push(index + 1)
+      const nextLine = (lines[index + 1] ?? '').trim()
+      if (!nextLine || nextLine.startsWith('#')) {
+        result.push(index + 1)
+      }
     }
-
     return result
   }, [])
 
-  if (continuationLines.length > 0) {
+  if (danglingContinuationLines.length > 0) {
     notices.push({
-      title: '存在续行命令',
-      description: `第 ${formatLineNumbers(continuationLines)} 以续行符结束，请确认下一行命令完整存在。`,
-      severity: 'info',
-    })
-  }
-
-  if (!script.endsWith('\n')) {
-    notices.push({
-      title: '建议保留结尾换行',
-      description: '为避免追加内容时拼接到同一行，建议脚本以换行结尾。',
-      severity: 'info',
+      title: '悬空续行符提醒',
+      description: `第 ${formatLineNumbers(danglingContinuationLines)} 行以续行符结尾，但下一行无有效接续语句。`,
+      severity: 'warning',
     })
   }
 
@@ -225,14 +231,9 @@ function analyzeScriptFormat(script: string): ScriptNotice[] {
 
 function analyzeSensitiveCommands(script: string): SensitiveCommandMatch[] {
   const matches: SensitiveCommandMatch[] = []
-
   script.split('\n').forEach((rawLine, index) => {
     const trimmed = rawLine.trim()
-
-    if (!trimmed || trimmed.startsWith('#')) {
-      return
-    }
-
+    if (!trimmed || trimmed.startsWith('#')) return
     for (const rule of SENSITIVE_COMMAND_RULES) {
       if (rule.pattern.test(trimmed)) {
         matches.push({
@@ -244,7 +245,6 @@ function analyzeSensitiveCommands(script: string): SensitiveCommandMatch[] {
       }
     }
   })
-
   return matches
 }
 
@@ -277,22 +277,10 @@ export default function InitScriptPage() {
   const sensitiveMatches = analyzeSensitiveCommands(script)
   const sensitiveLineMap = buildSensitiveLineMap(sensitiveMatches)
   const scriptLines = script.split('\n')
-  const cardContentSx = {
-    p: { xs: 2, sm: 3 },
-    '&:last-child': {
-      pb: { xs: 2, sm: 3 },
-    },
-  }
-  const startupRows = [
-    { label: 'loader.sh 路径', value: loaderPath },
-    { label: 'init.sh 路径', value: initPath },
-    { label: '固定启动命令', value: 'sh /home/root/init.sh &' },
-  ]
 
   const loadScript = useCallback(async () => {
     setLoading(true)
     setError(null)
-
     try {
       const response = await api.getInitScript()
       if (response.data) {
@@ -313,27 +301,25 @@ export default function InitScriptPage() {
   }, [loadScript])
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(FORMAT_CHECK_ENABLED_KEY, formatCheckEnabled ? 'true' : 'false')
     }
-
-    localStorage.setItem(FORMAT_CHECK_ENABLED_KEY, formatCheckEnabled ? 'true' : 'false')
   }, [formatCheckEnabled])
 
   const handleSave = async () => {
     setSaving(true)
     setError(null)
     setSuccess(null)
-
     try {
-      const response = await api.setInitScript(script)
+      const normalizedScript = script && !script.endsWith('\n') ? `${script}\n` : script
+      const response = await api.setInitScript(normalizedScript)
       if (response.data) {
         setScript(response.data.script || '')
         setInitPath(response.data.init_path)
         setLoaderPath(response.data.loader_path)
         setLoaderHooked(response.data.loader_hooked)
       }
-      setSuccess('init.sh 已保存，loader.sh 的启动入口已同步确认。')
+      setSuccess('init.sh 已保存并同步确认 loader.sh 启动钩子。')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -341,34 +327,53 @@ export default function InitScriptPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    )
-  }
-
   return (
-    <Box sx={{ width: '100%', maxWidth: 1120, mx: 'auto' }}>
-      <Box mb={{ xs: 2.5, sm: 3 }}>
-        <Typography
-          variant="h4"
-          component="h1"
-          gutterBottom
-          fontWeight={600}
-          sx={{ fontSize: { xs: '2rem', sm: '2.25rem' }, lineHeight: 1.15 }}
-        >
-          开机脚本
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          这里编辑的是 <code>init.sh</code> 内容。保存时会确保 <code>loader.sh</code> 末尾保留
-          {' '}
-          <code>sh /home/root/init.sh &amp;</code>
-          {' '}
-          作为固定启动入口。
-        </Typography>
-      </Box>
+    <Box>
+      <PageHeader
+        sectorCode="07 // BOOT SEQUENCE"
+        title="开机脚本"
+        subtitle={
+          <>
+            维护持久化启动脚本 <code>{initPath}</code>（由 <code>{loaderPath}</code> 自动异步调用）
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="contained"
+              color="warning"
+              onClick={() => void handleSave()}
+              disabled={saving || loading}
+              startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <Save fontSize="small" />}
+            >
+              {saving ? '保存中...' : '保存脚本'}
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => void loadScript()}
+              disabled={loading || saving}
+              startIcon={<Refresh fontSize="small" />}
+            >
+              重新加载
+            </Button>
+            <Button
+              variant="outlined"
+              color="error"
+              onClick={() => setScript('')}
+              disabled={saving || loading || !script}
+              startIcon={<DeleteOutline fontSize="small" />}
+            >
+              清空编辑器
+            </Button>
+          </>
+        }
+      />
+
+      {loading && (
+        <Box sx={{ mb: 2 }}>
+          <LinearProgress />
+        </Box>
+      )}
 
       <ErrorSnackbar error={error} onClose={() => setError(null)} />
       {success && (
@@ -384,351 +389,224 @@ export default function InitScriptPage() {
         </Snackbar>
       )}
 
-      <Stack spacing={{ xs: 2, sm: 3 }}>
+      <Stack spacing={2.5}>
+        {/* Script Editor Card */}
         <Card>
-          <CardContent sx={cardContentSx}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems={{ xs: 'flex-start', md: 'center' }}
-              flexDirection={{ xs: 'column', md: 'row' }}
-              gap={{ xs: 1.5, sm: 2 }}
-              mb={{ xs: 2, sm: 2.5 }}
-            >
-              <Box sx={{ width: '100%' }}>
-                <Typography variant="h6">脚本编辑</Typography>
-                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" mt={1}>
-                  <Chip
-                    label={loaderHooked ? 'loader.sh 已挂载 init.sh' : 'loader.sh 尚未挂载 init.sh'}
-                    color={loaderHooked ? 'success' : 'warning'}
-                    size="small"
-                  />
-                  <Chip
-                    label={
-                      formatCheckEnabled
-                        ? `格式检查 ${formatNotices.length === 0 ? '通过' : `${formatNotices.length} 条提醒`}`
-                        : '格式检查已关闭'
-                    }
-                    color={!formatCheckEnabled ? 'default' : formatNotices.length === 0 ? 'success' : 'warning'}
-                    size="small"
-                  />
-                  <Chip
-                    label={sensitiveMatches.length > 0 ? `敏感命令 ${sensitiveMatches.length} 处` : '未发现敏感命令'}
-                    color={sensitiveMatches.length > 0 ? 'warning' : 'success'}
-                    size="small"
-                  />
-                </Stack>
-              </Box>
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.25}
-                sx={{ width: { xs: '100%', md: 'auto' } }}
-              >
-                <Button
-                  variant="contained"
-                  onClick={() => void handleSave()}
-                  disabled={saving}
-                  startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <Save />}
-                  sx={{ width: { xs: '100%', sm: 'auto' } }}
-                >
-                  {saving ? '保存中...' : '保存脚本'}
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => void loadScript()}
-                  disabled={loading || saving}
-                  startIcon={<Refresh />}
-                  sx={{ width: { xs: '100%', sm: 'auto' } }}
-                >
-                  重新加载
-                </Button>
-                <Button
-                  variant="text"
-                  color="warning"
-                  onClick={() => setScript('')}
-                  disabled={saving}
-                  sx={{ width: { xs: '100%', sm: 'auto' } }}
-                >
-                  清空编辑器
-                </Button>
+          <CardHeader
+            title="Shell 脚本编辑器"
+            action={
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                <StatusBadge
+                  label={loaderHooked ? '钩子已挂载' : '钩子待挂载'}
+                  tone={loaderHooked ? 'on' : 'warning'}
+                  mono={false}
+                />
+                <StatusBadge
+                  label={
+                    !formatCheckEnabled
+                      ? '语法检查关闭'
+                      : formatNotices.length === 0
+                        ? '语法检查通过'
+                        : `${formatNotices.length} 条格式提醒`
+                  }
+                  tone={!formatCheckEnabled ? 'off' : formatNotices.length === 0 ? 'on' : 'warning'}
+                  mono={false}
+                />
+                <StatusBadge
+                  label={sensitiveMatches.length > 0 ? `特权指令 ${sensitiveMatches.length} 处` : '无特权指令'}
+                  tone={sensitiveMatches.length > 0 ? 'locked' : 'normal'}
+                  mono={false}
+                />
               </Stack>
-            </Box>
-
-            <Typography variant="body2" color="text.secondary" mb={2}>
-              这里只编辑 <code>init.sh</code> 内容。保存时会确保 <code>loader.sh</code> 末尾保留
-              {' '}
-              <code>sh /home/root/init.sh &amp;</code>
-              {' '}
-              作为固定启动入口，格式检查开关会自动记住当前选择。
-            </Typography>
-
+            }
+          />
+          <CardContent>
             <TextField
               fullWidth
               multiline
-              minRows={isMobile ? 14 : 18}
-              label="init.sh 内容"
+              minRows={13}
+              aria-label="编辑 init.sh 启动脚本"
               value={script}
-              onChange={(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setScript(event.target.value)}
-              placeholder={'# 在这里写开机后要执行的 shell 命令\n# 示例:\n# echo "boot ok" > /tmp/boot.log'}
-              spellCheck={false}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setScript(event.target.value)}
+              placeholder={'#!/bin/sh\n# 在此编写开机自启防火墙、路由或守护逻辑\n'}
               InputProps={{
                 sx: {
-                  fontFamily: 'monospace',
+                  fontFamily: AK_FONTS.tech,
                   alignItems: 'flex-start',
-                  fontSize: { xs: '0.95rem', sm: '1rem' },
+                  fontSize: '0.9rem',
+                  lineHeight: 1.55,
+                  bgcolor: '#141516',
+                  color: AK_COLORS.ink,
                 },
               }}
             />
           </CardContent>
         </Card>
 
+        {/* Options & Boot Entry Info */}
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.05fr) minmax(320px, 0.95fr)' },
-            gap: 3,
+            gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' },
+            gap: 2.5,
           }}
         >
           <Card>
+            <CardHeader
+              avatar={<FactCheck sx={{ color: AK_COLORS.primary }} />}
+              title="静态语法检查"
+            />
             <CardContent>
-              <Box display="flex" alignItems="center" gap={1} mb={2}>
-                <FactCheck color="primary" />
-                <Typography variant="h6">检查选项</Typography>
-              </Box>
-
               <FormControlLabel
-                control={(
+                control={
                   <Switch
                     checked={formatCheckEnabled}
-                    onChange={(event: ChangeEvent<HTMLInputElement>) => setFormatCheckEnabled(event.target.checked)}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setFormatCheckEnabled(event.target.checked)
+                    }
                   />
-                )}
-                label="启用简单格式检查"
+                }
+                label="启用 Shell 结构与引号配对检查（自动忽略 # 注释行）"
               />
 
-              <Typography variant="body2" color="text.secondary" mt={1}>
-                默认开启，并自动记住当前开关状态。关闭后仍会保留敏感命令标记，但不再给出格式提醒。
-              </Typography>
+              <Box sx={{ mt: 1.5 }}>
+                {!formatCheckEnabled ? (
+                  <Alert severity="info">已关闭静态语法提醒，特权系统命令审计仍保持生效。</Alert>
+                ) : formatNotices.length === 0 ? (
+                  <Alert severity="success" icon={<CheckCircle fontSize="inherit" />}>
+                    脚本结构、控制块闭合及引号配对均正常。
+                  </Alert>
+                ) : (
+                  <Stack spacing={1}>
+                    {formatNotices.map((notice) => (
+                      <Alert key={`${notice.title}-${notice.description}`} severity={notice.severity}>
+                        <AlertTitle>{notice.title}</AlertTitle>
+                        {notice.description}
+                      </Alert>
+                    ))}
+                  </Stack>
+                )}
+              </Box>
             </CardContent>
           </Card>
 
           <Card>
+            <CardHeader
+              avatar={<RocketLaunch sx={{ color: AK_COLORS.primary }} />}
+              title="引导链挂载路径"
+            />
             <CardContent>
-              <Box
-                display="flex"
-                justifyContent="space-between"
-                alignItems={{ xs: 'flex-start', sm: 'center' }}
-                flexDirection={{ xs: 'column', sm: 'row' }}
-                gap={1.5}
-                mb={2}
-              >
-                <Box display="flex" alignItems="center" gap={1}>
-                  <RocketLaunch color="primary" />
-                  <Typography variant="h6">启动入口</Typography>
-                </Box>
-                <Chip
-                  label={loaderHooked ? 'loader.sh 已挂载 init.sh' : 'loader.sh 尚未挂载 init.sh'}
-                  color={loaderHooked ? 'success' : 'warning'}
-                  size="small"
-                />
-              </Box>
-
-              {isMobile ? (
-                <Stack spacing={1.25}>
-                  {startupRows.map((row) => (
-                    <Box
-                      key={row.label}
-                      sx={{
-                        p: 1.5,
-                        border: 1,
-                        borderColor: 'divider',
-                        borderRadius: 1.5,
-                        minWidth: 0,
-                      }}
-                    >
-                      <Typography variant="caption" color="text.secondary">
-                        {row.label}
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          mt: 0.5,
-                          fontFamily: 'monospace',
-                          wordBreak: 'break-all',
-                        }}
-                      >
-                        {row.value}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Stack>
-              ) : (
               <TableContainer>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell sx={{ width: 160 }}>loader.sh 路径</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>{loaderPath}</TableCell>
+                      <TableCell component="th" scope="row" sx={{ width: 140 }}>主引导脚本</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{loaderPath}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>init.sh 路径</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>{initPath}</TableCell>
+                      <TableCell component="th" scope="row">用户钩子脚本</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>{initPath}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>固定启动命令</TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>sh /home/root/init.sh &amp;</TableCell>
+                      <TableCell component="th" scope="row">挂载调用方式</TableCell>
+                      <TableCell sx={{ fontFamily: AK_FONTS.tech }}>sh /home/root/init.sh &amp;</TableCell>
                     </TableRow>
                   </TableBody>
                 </Table>
               </TableContainer>
-              )}
             </CardContent>
           </Card>
         </Box>
 
-        <Alert severity={sensitiveMatches.length > 0 ? 'warning' : 'info'}>
-          <AlertTitle>说明</AlertTitle>
-          页面只维护 <code>init.sh</code> 文件，不会覆盖 <code>loader.sh</code> 原有启动逻辑。
-          如果脚本留空，设备仍会保留启动入口。敏感命令只做标记提醒，不会阻止保存。
-        </Alert>
+        {/* Command Audit Preview */}
+        {script.trim() && (
+          <Card>
+            <CardHeader
+              avatar={
+                <WarningAmber
+                  sx={{ color: sensitiveMatches.length > 0 ? AK_COLORS.upgradeOrange : 'text.disabled' }}
+                />
+              }
+              title="指令审计与行号预览"
+            />
+            <CardContent>
+              {sensitiveMatches.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  <AlertTitle>识别到系统级特权指令（仅作提示，不阻止保存）</AlertTitle>
+                  {sensitiveMatches.map((match) => (
+                    <Typography
+                      key={`${match.lineNumber}-${match.label}-${match.line}`}
+                      variant="body2"
+                      sx={{ '& + &': { mt: 0.5 } }}
+                    >
+                      L{match.lineNumber}: <strong>{match.label}</strong> — {match.reason}
+                    </Typography>
+                  ))}
+                </Alert>
+              )}
 
-        <Card>
-          <CardContent>
-            <Box display="flex" alignItems="center" gap={1} mb={2}>
-              <FactCheck color="primary" />
-              <Typography variant="h6">格式检查结果</Typography>
-            </Box>
+              <Paper variant="outlined" sx={{ bgcolor: '#141516', overflow: 'hidden' }}>
+                {scriptLines.map((line: string, index: number) => {
+                  const lineNumber = index + 1
+                  const matches = sensitiveLineMap[lineNumber] ?? []
+                  const isSensitive = matches.length > 0
 
-            {!formatCheckEnabled && (
-              <Alert severity="info">
-                当前已关闭格式检查。重新打开后会继续对控制流、引号和换行做基础提醒。
-              </Alert>
-            )}
-
-            {formatCheckEnabled && formatNotices.length === 0 && (
-              <Alert severity="success" icon={<CheckCircle fontSize="inherit" />}>
-                没有发现明显的格式问题。
-              </Alert>
-            )}
-
-            {formatCheckEnabled && formatNotices.length > 0 && (
-              <Stack spacing={1.5}>
-                {formatNotices.map((notice) => (
-                  <Alert key={`${notice.title}-${notice.description}`} severity={notice.severity}>
-                    <AlertTitle>{notice.title}</AlertTitle>
-                    {notice.description}
-                  </Alert>
-                ))}
-              </Stack>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent>
-            <Box display="flex" alignItems="center" gap={1} mb={2}>
-              <WarningAmber color={sensitiveMatches.length > 0 ? 'warning' : 'disabled'} />
-              <Typography variant="h6">命令预览与标记</Typography>
-            </Box>
-
-            {!script.trim() && (
-              <Alert severity="info">
-                当前没有额外启动命令。
-              </Alert>
-            )}
-
-            {script.trim() && sensitiveMatches.length === 0 && (
-              <Alert severity="success" icon={<CheckCircle fontSize="inherit" />}>
-                预览中未发现需要特别注意的敏感命令。
-              </Alert>
-            )}
-
-            {script.trim() && sensitiveMatches.length > 0 && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                <AlertTitle>已标记敏感命令</AlertTitle>
-                {sensitiveMatches.map((match) => (
-                  <Typography
-                    key={`${match.lineNumber}-${match.label}-${match.line}`}
-                    variant="body2"
-                    sx={{ '& + &': { mt: 0.5 } }}
-                  >
-                    第 {match.lineNumber} 行: <strong>{match.label}</strong>
-                    {' '}
-                    {match.reason}
-                  </Typography>
-                ))}
-              </Alert>
-            )}
-
-            {script.trim() && (
-              <>
-                <Divider sx={{ mb: 2 }} />
-                <Typography variant="subtitle2" gutterBottom>
-                  脚本预览
-                </Typography>
-                <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-                  {scriptLines.map((line: string, index: number) => {
-                    const lineNumber = index + 1
-                    const matches = sensitiveLineMap[lineNumber] ?? []
-                    const isSensitive = matches.length > 0
-
-                    return (
-                      <Box
-                        key={`${lineNumber}-${line}`}
+                  return (
+                    <Box
+                      key={`${lineNumber}-${line}`}
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: isMobile ? '38px minmax(0, 1fr)' : '52px minmax(0, 1fr)',
+                        gap: 1.5,
+                        px: 1.5,
+                        py: 0.5,
+                        borderBottom: index === scriptLines.length - 1 ? 'none' : '1px solid #242424',
+                        bgcolor: isSensitive ? 'rgba(254, 120, 0, 0.10)' : 'transparent',
+                      }}
+                    >
+                      <Typography
+                        className="tabular-nums"
                         sx={{
-                          display: 'grid',
-                          gridTemplateColumns: isMobile ? '40px minmax(0, 1fr)' : '56px minmax(0, 1fr)',
-                          gap: isMobile ? 1 : 2,
-                          px: isMobile ? 1.25 : 2,
-                          py: 0.75,
-                          borderBottom: index === scriptLines.length - 1 ? 'none' : 1,
-                          borderColor: 'divider',
-                          backgroundColor: isSensitive ? 'rgba(211, 47, 47, 0.08)' : 'transparent',
+                          fontFamily: AK_FONTS.tech,
+                          fontSize: '0.78rem',
+                          color: isSensitive ? AK_COLORS.upgradeOrange : AK_COLORS.inkSoft,
                         }}
                       >
-                        <Typography
-                          variant="body2"
-                          color={isSensitive ? 'error.main' : 'text.secondary'}
-                          sx={{ fontFamily: 'monospace' }}
+                        {String(lineNumber).padStart(2, '0')}
+                      </Typography>
+                      <Box sx={{ minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                        <Box
+                          component="pre"
+                          sx={{
+                            m: 0,
+                            fontSize: '0.82rem',
+                            fontFamily: AK_FONTS.tech,
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                            color: line.trim().startsWith('#')
+                              ? AK_COLORS.inkDisabled
+                              : isSensitive
+                                ? AK_COLORS.brandYellowLight
+                                : AK_COLORS.ink,
+                          }}
                         >
-                          {lineNumber}
-                        </Typography>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Box
-                            component="pre"
-                            sx={{
-                              m: 0,
-                              fontSize: '0.875rem',
-                              fontFamily: 'monospace',
-                              whiteSpace: 'pre-wrap',
-                              wordBreak: 'break-word',
-                              color: isSensitive ? 'error.main' : 'text.primary',
-                            }}
-                          >
-                            {line || ' '}
-                          </Box>
-                          {matches.length > 0 && (
-                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
-                              {matches.map((match) => (
-                                <Chip
-                                  key={`${lineNumber}-${match.label}`}
-                                  label={match.label}
-                                  color="error"
-                                  size="small"
-                                  variant="outlined"
-                                />
-                              ))}
-                            </Stack>
-                          )}
+                          {line || ' '}
                         </Box>
+                        {matches.length > 0 && (
+                          <Stack direction="row" spacing={0.5} flexWrap="wrap">
+                            {matches.map((match) => (
+                              <StatusBadge key={`${lineNumber}-${match.label}`} label={match.label} tone="locked" showDot={false} />
+                            ))}
+                          </Stack>
+                        )}
                       </Box>
-                    )
-                  })}
-                </Paper>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                    </Box>
+                  )
+                })}
+              </Paper>
+            </CardContent>
+          </Card>
+        )}
       </Stack>
     </Box>
   )

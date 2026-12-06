@@ -2,11 +2,11 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-09 17:34:01
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:45:01
+ * @LastEditTime: 2026-12-06 13:12:00
  * @FilePath: /udx710-backend/frontend/src/pages/SMS.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS SMS Transceiver master-detail page (Modified 2026-12-06: labeled actions, tactical message bubbles, streamlined empty state)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
 import { useState, useEffect, useRef, useCallback, type ChangeEvent, type KeyboardEvent } from 'react'
 import {
@@ -21,32 +21,31 @@ import {
   ListItemButton,
   Alert,
   CircularProgress,
-  Chip,
   IconButton,
+  Tooltip,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
-  Divider,
-  Paper,
-  Badge,
-  Avatar,
   Snackbar,
   useMediaQuery,
   InputAdornment,
+  Stack,
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
 import {
   Sms as SmsIcon,
   Send,
   Refresh,
-  Person,
   ArrowBack,
   Add,
   DeleteSweep,
 } from '@mui/icons-material'
 import { api, type SmsMessage, type SmsStats } from '../api'
 import { useRefreshInterval } from '../contexts/RefreshContext'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '../styles/prtsTokens'
 
 interface ConversationGroup {
   phoneNumber: string
@@ -58,7 +57,7 @@ interface ConversationGroup {
 export default function SMSPage() {
   const isMobile = useMediaQuery<Theme>((theme: Theme) => theme.breakpoints.down('md'))
   const { refreshInterval, refreshKey } = useRefreshInterval()
-  
+
   const [messages, setMessages] = useState<SmsMessage[]>([])
   const [stats, setStats] = useState<SmsStats | null>(null)
   const [loading, setLoading] = useState(false)
@@ -70,24 +69,48 @@ export default function SMSPage() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false)
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false)
   const [newChatNumber, setNewChatNumber] = useState('')
-  
-  // 对话状态
+
   const [conversations, setConversations] = useState<ConversationGroup[]>([])
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null)
   const [conversationMessages, setConversationMessages] = useState<SmsMessage[]>([])
   const [conversationLoading, setConversationLoading] = useState(false)
-  
-  // 聊天区域滚动引用
+
   const chatEndRef = useRef<HTMLDivElement>(null)
-  // 输入框焦点状态 - 有焦点时暂停刷新避免失焦
   const inputFocusedRef = useRef(false)
 
-  // 滚动到底部
   const scrollToBottom = useCallback(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
-  // 获取短信列表
+  const groupConversations = useCallback((msgs: SmsMessage[]) => {
+    const groups = new Map<string, SmsMessage[]>()
+
+    msgs.forEach((msg) => {
+      const key = msg.phone_number
+      if (!groups.has(key)) {
+        groups.set(key, [])
+      }
+      groups.get(key)?.push(msg)
+    })
+
+    const conversationList: ConversationGroup[] = []
+    groups.forEach((itemMsgs, phone) => {
+      itemMsgs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      conversationList.push({
+        phoneNumber: phone,
+        messages: itemMsgs,
+        lastMessage: itemMsgs[0],
+        unreadCount: itemMsgs.filter((m) => m.direction === 'incoming' && m.status === 'received').length,
+      })
+    })
+
+    conversationList.sort(
+      (a, b) => new Date(b.lastMessage.timestamp).getTime() - new Date(a.lastMessage.timestamp).getTime()
+    )
+
+    setConversations(conversationList)
+  }, [])
+
   const fetchMessages = useCallback(async () => {
     setLoading(true)
     setError(null)
@@ -104,63 +127,34 @@ export default function SMSPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [groupConversations])
 
-  // 按联系人分组对话
-  const groupConversations = (msgs: SmsMessage[]) => {
-    const groups = new Map<string, SmsMessage[]>()
-    
-    msgs.forEach(msg => {
-      const key = msg.phone_number
-      if (!groups.has(key)) {
-        groups.set(key, [])
-      }
-      groups.get(key)?.push(msg)
-    })
-
-    const conversationList: ConversationGroup[] = []
-    groups.forEach((messages, phoneNumber) => {
-      messages.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      conversationList.push({
-        phoneNumber,
-        messages,
-        lastMessage: messages[0],
-        unreadCount: messages.filter(m => m.direction === 'incoming' && m.status === 'received').length,
-      })
-    })
-
-    conversationList.sort((a, b) => 
-      new Date(b.lastMessage.timestamp).getTime() - new Date(a.lastMessage.timestamp).getTime()
-    )
-
-    setConversations(conversationList)
-  }
-
-  // 获取对话历史
-  const fetchConversation = useCallback(async (phone: string) => {
-    setConversationLoading(true)
-    try {
-      const response = await api.getSmsConversation({ phone_number: phone })
-      if (response.status === 'ok' && response.data) {
-        const sorted = [...response.data].sort((a, b) => 
-          new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  const fetchConversation = useCallback(
+    async (phone: string) => {
+      setConversationLoading(true)
+      try {
+        const response = await api.getSmsConversation({ phone_number: phone })
+        if (response.status === 'ok' && response.data) {
+          const sorted = [...response.data].sort(
+            (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+          )
+          setConversationMessages(sorted)
+          setTimeout(scrollToBottom, 100)
+        }
+      } catch {
+        const localMsgs = messages.filter((m) => m.phone_number === phone)
+        const sorted = [...localMsgs].sort(
+          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
         )
         setConversationMessages(sorted)
         setTimeout(scrollToBottom, 100)
+      } finally {
+        setConversationLoading(false)
       }
-    } catch {
-      const localMsgs = messages.filter(m => m.phone_number === phone)
-      const sorted = [...localMsgs].sort((a, b) => 
-        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-      )
-      setConversationMessages(sorted)
-      setTimeout(scrollToBottom, 100)
-    } finally {
-      setConversationLoading(false)
-    }
-  }, [messages, scrollToBottom])
+    },
+    [messages, scrollToBottom]
+  )
 
-  // 获取统计信息
   const fetchStats = useCallback(async () => {
     try {
       const response = await api.getSmsStats()
@@ -180,50 +174,44 @@ export default function SMSPage() {
     }
 
     const interval = window.setInterval(() => {
-      // 输入框有焦点时跳过刷新，避免失焦问题
-      if (inputFocusedRef.current) {
-        return
-      }
+      if (inputFocusedRef.current) return
       void fetchMessages()
       void fetchStats()
     }, refreshInterval)
     return () => window.clearInterval(interval)
   }, [fetchMessages, fetchStats, refreshInterval, refreshKey])
 
-  // 选择对话
   const handleSelectConversation = (phone: string) => {
     setSelectedConversation(phone)
     setPhoneNumber(phone)
     void fetchConversation(phone)
   }
 
-  // 返回对话列表
   const handleBackToList = () => {
     setSelectedConversation(null)
     setConversationMessages([])
   }
 
-  // 开始新对话
   const handleStartNewChat = () => {
-    if (!newChatNumber.trim()) {
-      setError('请输入电话号码')
+    const trimmed = newChatNumber.trim()
+    if (!trimmed) {
+      setError('请输入收件人号码')
       return
     }
     setNewChatDialogOpen(false)
-    setSelectedConversation(newChatNumber)
-    setPhoneNumber(newChatNumber)
+    setSelectedConversation(trimmed)
+    setPhoneNumber(trimmed)
     setConversationMessages([])
     setNewChatNumber('')
   }
 
-  // 发送短信
   const handleSend = async () => {
     if (!phoneNumber.trim()) {
-      setError('请输入电话号码')
+      setError('请输入收件人号码')
       return
     }
     if (!content.trim()) {
-      setError('请输入短信内容')
+      setError('请输入短信正文')
       return
     }
 
@@ -234,7 +222,7 @@ export default function SMSPage() {
     try {
       const response = await api.sendSms(phoneNumber, content)
       if (response.status === 'ok') {
-        setSuccess(`短信已发送到 ${phoneNumber}`)
+        setSuccess(`报文已投递至 ${phoneNumber}`)
         setContent('')
         setTimeout(() => {
           void fetchMessages()
@@ -253,7 +241,6 @@ export default function SMSPage() {
     }
   }
 
-  // 清空所有短信
   const handleClearAll = async () => {
     setError(null)
     setSuccess(null)
@@ -262,7 +249,7 @@ export default function SMSPage() {
     try {
       const response = await api.clearAllSms()
       if (response.status === 'ok') {
-        setSuccess('所有短信已清空')
+        setSuccess('本地短信数据库已清空')
         setMessages([])
         setConversations([])
         setSelectedConversation(null)
@@ -275,28 +262,29 @@ export default function SMSPage() {
     }
   }
 
-  // 格式化时间
   const formatTime = (timestamp: string) => {
     try {
       const date = new Date(timestamp)
       const now = new Date()
-      const isToday = date.toDateString() === now.toDateString()
-      if (isToday) {
+      if (date.toDateString() === now.toDateString()) {
         return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
       }
-      return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      return date.toLocaleDateString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
     } catch {
       return timestamp
     }
   }
 
-  // 格式化简短时间
   const formatShortTime = (timestamp: string) => {
     try {
       const date = new Date(timestamp)
       const now = new Date()
-      const isToday = date.toDateString() === now.toDateString()
-      if (isToday) {
+      if (date.toDateString() === now.toDateString()) {
         return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
       }
       return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
@@ -305,198 +293,283 @@ export default function SMSPage() {
     }
   }
 
-  // 对话列表 JSX
   const conversationListContent = (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* 统计信息 */}
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'var(--bg-panel-deep)' }}>
+      {/* Compact Stats Bar */}
       {stats && (
-        <Box display="flex" gap={1} p={2} flexWrap="wrap">
-          <Paper sx={{ p: 1, flex: 1, minWidth: 60, textAlign: 'center' }}>
-            <Typography variant="h6" color="primary" fontWeight={600}>{stats.total}</Typography>
-            <Typography variant="caption" color="text.secondary">总计</Typography>
-          </Paper>
-          <Paper sx={{ p: 1, flex: 1, minWidth: 60, textAlign: 'center' }}>
-            <Typography variant="h6" color="success.main" fontWeight={600}>{stats.incoming}</Typography>
-            <Typography variant="caption" color="text.secondary">接收</Typography>
-          </Paper>
-          <Paper sx={{ p: 1, flex: 1, minWidth: 60, textAlign: 'center' }}>
-            <Typography variant="h6" color="info.main" fontWeight={600}>{stats.outgoing}</Typography>
-            <Typography variant="caption" color="text.secondary">发送</Typography>
-          </Paper>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 1,
+            p: 1.5,
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <Box sx={{ p: 1, bgcolor: 'var(--bg-panel)', border: '1px solid var(--border-subtle)', textAlign: 'center' }}>
+            <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, color: AK_COLORS.primary }}>
+              {stats.total}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">总报文</Typography>
+          </Box>
+          <Box sx={{ p: 1, bgcolor: 'var(--bg-panel)', border: '1px solid var(--border-subtle)', textAlign: 'center' }}>
+            <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, color: AK_COLORS.accentGreen }}>
+              {stats.incoming}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">下行接收</Typography>
+          </Box>
+          <Box sx={{ p: 1, bgcolor: 'var(--bg-panel)', border: '1px solid var(--border-subtle)', textAlign: 'center' }}>
+            <Typography className="tabular-nums" sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, color: AK_COLORS.brandYellow }}>
+              {stats.outgoing}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">上行发送</Typography>
+          </Box>
         </Box>
       )}
 
-      {/* 操作栏 */}
-      <Box display="flex" justifyContent="space-between" alignItems="center" px={2} pb={1}>
-        <Typography variant="subtitle1" fontWeight={600}>
-          对话 ({conversations.length})
+      {/* List Toolbar */}
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          px: 1.5,
+          py: 1,
+          borderBottom: '1px solid var(--border-subtle)',
+        }}
+      >
+        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+          会话索引 ({conversations.length})
         </Typography>
-        <Box display="flex" gap={0.5}>
-          <IconButton size="small" color="primary" onClick={() => setNewChatDialogOpen(true)}>
-            <Add />
-          </IconButton>
-          <IconButton size="small" color="primary" onClick={() => void fetchMessages()} disabled={loading}>
-            <Refresh />
-          </IconButton>
-          {conversations.length > 0 && (
-            <IconButton size="small" color="error" onClick={() => setClearDialogOpen(true)}>
-              <DeleteSweep />
+        <Stack direction="row" spacing={0.5}>
+          <Tooltip title="新建短信会话">
+            <IconButton
+              size="small"
+              aria-label="新建短信会话"
+              onClick={() => setNewChatDialogOpen(true)}
+              sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)', color: AK_COLORS.primary }}
+            >
+              <Add fontSize="small" />
             </IconButton>
+          </Tooltip>
+          <Tooltip title="刷新短信列表">
+            <IconButton
+              size="small"
+              aria-label="刷新短信列表"
+              onClick={() => void fetchMessages()}
+              disabled={loading}
+              sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
+            >
+              <Refresh fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          {conversations.length > 0 && (
+            <Tooltip title="清空全部短信">
+              <IconButton
+                size="small"
+                aria-label="清空全部短信"
+                color="error"
+                onClick={() => setClearDialogOpen(true)}
+                sx={{ borderRadius: '3px', border: '1px solid var(--border-subtle)' }}
+              >
+                <DeleteSweep fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
-        </Box>
+        </Stack>
       </Box>
 
-      <Divider />
-
-      {/* 对话列表 */}
       {loading && conversations.length === 0 ? (
-        <Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>
+        <Box display="flex" justifyContent="center" py={4}>
+          <CircularProgress size={24} />
+        </Box>
       ) : conversations.length === 0 ? (
-        <Box p={2}><Alert severity="info">暂无对话，点击 + 开始新对话</Alert></Box>
+        <Box sx={{ p: 2.5, textAlign: 'center' }}>
+          <Typography variant="caption" color="text.disabled" display="block" mb={1.5}>
+            队列中暂无历史会话记录
+          </Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<Add fontSize="small" />}
+            onClick={() => setNewChatDialogOpen(true)}
+          >
+            发起新短信
+          </Button>
+        </Box>
       ) : (
-        <List sx={{ flex: 1, overflow: 'auto' }}>
-          {conversations.map((conv, idx) => (
-            <Box key={conv.phoneNumber}>
-              <ListItemButton 
-                onClick={() => handleSelectConversation(conv.phoneNumber)}
-                selected={selectedConversation === conv.phoneNumber}
-              >
-                <Avatar sx={{ mr: 2, bgcolor: 'primary.light' }}><Person /></Avatar>
-                <ListItemText
-                  primary={
-                    <Box display="flex" alignItems="center" gap={1}>
-                      <Typography fontWeight={600}>{conv.phoneNumber}</Typography>
-                      <Badge badgeContent={conv.messages.length} color="primary" max={99} />
-                    </Box>
-                  }
-                  secondary={
-                    <Typography variant="body2" color="text.secondary" noWrap sx={{ maxWidth: 180 }}>
-                      {conv.lastMessage.direction === 'outgoing' ? '你: ' : ''}{conv.lastMessage.content}
-                    </Typography>
-                  }
-                />
-                <Typography variant="caption" color="text.secondary">
-                  {formatShortTime(conv.lastMessage.timestamp)}
-                </Typography>
-              </ListItemButton>
-              {idx < conversations.length - 1 && <Divider />}
-            </Box>
-          ))}
+        <List sx={{ flex: 1, overflowY: 'auto', py: 0 }}>
+          {conversations.map((conv) => {
+            const isSelected = selectedConversation === conv.phoneNumber
+            return (
+              <Box key={conv.phoneNumber} sx={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <ListItemButton
+                  disableRipple
+                  onClick={() => handleSelectConversation(conv.phoneNumber)}
+                  selected={isSelected}
+                  sx={{
+                    py: 1.25,
+                    px: 1.5,
+                    borderLeft: isSelected ? `4px solid ${AK_COLORS.primary}` : '4px solid transparent',
+                  }}
+                >
+                  <ListItemText
+                    primary={
+                      <Box display="flex" alignItems="center" justifyContent="space-between" gap={1}>
+                        <Typography sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '0.9rem' }} noWrap>
+                          {conv.phoneNumber}
+                        </Typography>
+                        <Typography variant="caption" color="text.disabled" sx={{ fontFamily: AK_FONTS.tech }}>
+                          {formatShortTime(conv.lastMessage.timestamp)}
+                        </Typography>
+                      </Box>
+                    }
+                    secondary={
+                      <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mt={0.5}>
+                        <Typography variant="body2" color="text.secondary" noWrap sx={{ maxWidth: 190 }}>
+                          {conv.lastMessage.direction === 'outgoing' ? '↑ ' : '↓ '}
+                          {conv.lastMessage.content}
+                        </Typography>
+                        <StatusBadge label={conv.messages.length} tone="normal" showDot={false} />
+                      </Box>
+                    }
+                  />
+                </ListItemButton>
+              </Box>
+            )
+          })}
         </List>
       )}
     </Box>
   )
 
-  // 聊天区域 JSX
   const chatAreaContent = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* 顶部：联系人信息 */}
-      <Box 
-        sx={{ 
-          p: 2, 
-          borderBottom: 1, 
-          borderColor: 'divider',
+      {/* Contact Header */}
+      <Box
+        sx={{
+          px: 2,
+          py: 1.25,
+          borderBottom: '1px solid var(--border-subtle)',
+          bgcolor: 'var(--bg-surface-3)',
           display: 'flex',
           alignItems: 'center',
-          gap: 1,
+          gap: 1.25,
         }}
       >
         {isMobile && (
-          <IconButton onClick={handleBackToList} edge="start">
-            <ArrowBack />
+          <IconButton aria-label="返回会话列表" onClick={handleBackToList} size="small">
+            <ArrowBack fontSize="small" />
           </IconButton>
         )}
-        <Avatar sx={{ bgcolor: 'primary.main' }}><Person /></Avatar>
-        <Typography variant="h6" fontWeight={600}>{selectedConversation}</Typography>
+        <StatusBadge label="PEER" tone="selected" showDot={false} />
+        <Typography sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '1.05rem' }}>
+          {selectedConversation}
+        </Typography>
       </Box>
 
-      {/* 中部：消息气泡 */}
-      <Box 
-        sx={{ 
-          flex: 1, 
-          overflow: 'auto', 
+      {/* Message Stream */}
+      <Box
+        sx={{
+          flex: 1,
+          overflowY: 'auto',
           p: 2,
-          bgcolor: (theme: Theme) => theme.palette.mode === 'dark' ? 'grey.900' : 'grey.50',
+          bgcolor: 'var(--bg-canvas)',
         }}
       >
         {conversationLoading ? (
-          <Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>
+          <Box display="flex" justifyContent="center" py={4}>
+            <CircularProgress size={24} />
+          </Box>
         ) : conversationMessages.length === 0 ? (
           <Box display="flex" justifyContent="center" alignItems="center" height="100%">
-            <Typography color="text.secondary">开始发送第一条消息</Typography>
+            <Typography variant="body2" color="text.secondary">
+              已建立通往 {selectedConversation} 的信道，在下方输入报文发送
+            </Typography>
           </Box>
         ) : (
           <>
-            {conversationMessages.map((msg, idx) => (
-              <Box
-                key={msg.id || idx}
-                display="flex"
-                justifyContent={msg.direction === 'outgoing' ? 'flex-end' : 'flex-start'}
-                mb={1.5}
-              >
-                <Paper
-                  elevation={1}
-                  sx={{
-                    p: 1.5,
-                    maxWidth: '75%',
-                    bgcolor: msg.direction === 'outgoing' 
-                      ? 'primary.main' 
-                      : (theme: Theme) => theme.palette.mode === 'dark' ? 'grey.800' : 'white',
-                    color: msg.direction === 'outgoing' 
-                      ? 'white' 
-                      : 'text.primary',
-                    borderRadius: 2,
-                    borderTopRightRadius: msg.direction === 'outgoing' ? 0 : 16,
-                    borderTopLeftRadius: msg.direction === 'incoming' ? 0 : 16,
-                  }}
+            {conversationMessages.map((msg, idx) => {
+              const isOut = msg.direction === 'outgoing'
+              return (
+                <Box
+                  key={msg.id || idx}
+                  display="flex"
+                  justifyContent={isOut ? 'flex-end' : 'flex-start'}
+                  mb={1.5}
                 >
-                  <Typography variant="body2" sx={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
-                    {msg.content}
-                  </Typography>
-                  <Box display="flex" alignItems="center" justifyContent="flex-end" gap={0.5} mt={0.5}>
-                    <Typography 
-                      variant="caption" 
-                      sx={{ opacity: 0.7 }}
-                    >
-                      {formatTime(msg.timestamp)}
+                  <Box
+                    sx={{
+                      p: 1.5,
+                      maxWidth: { xs: '86%', sm: '72%' },
+                      bgcolor: isOut ? AK_COLORS.primary : 'var(--bg-panel)',
+                      color: isOut ? AK_COLORS.onPrimary : 'var(--fg-ink)',
+                      border: `1px solid ${isOut ? AK_COLORS.deepBlue : 'var(--border-hairline)'}`,
+                      borderRadius: isOut ? '8px 8px 0 8px' : '8px 8px 8px 0',
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
+                      {msg.content}
                     </Typography>
-                    {msg.direction === 'outgoing' && (
-                      msg.status === 'sent' ? (
-                        <Chip label="已发送" size="small" sx={{ height: 16, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.2)' }} />
-                      ) : msg.status === 'failed' ? (
-                        <Chip label="失败" size="small" color="error" sx={{ height: 16, fontSize: '0.65rem' }} />
-                      ) : null
-                    )}
+                    <Box display="flex" alignItems="center" justifyContent="flex-end" gap={1} mt={0.75}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          fontFamily: AK_FONTS.tech,
+                          fontSize: '0.68rem',
+                          opacity: 0.8,
+                        }}
+                      >
+                        {formatTime(msg.timestamp)}
+                      </Typography>
+                      {isOut && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            fontFamily: AK_FONTS.tech,
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            color: msg.status === 'failed' ? AK_COLORS.brandYellow : 'inherit',
+                          }}
+                        >
+                          {msg.status === 'sent' ? '[DELIVERED]' : msg.status === 'failed' ? '[FAILED]' : '[PENDING]'}
+                        </Typography>
+                      )}
+                    </Box>
                   </Box>
-                </Paper>
-              </Box>
-            ))}
+                </Box>
+              )
+            })}
             <div ref={chatEndRef} />
           </>
         )}
       </Box>
 
-      {/* 底部：固定输入框 */}
-      <Box 
-        sx={{ 
-          p: 2, 
-          borderTop: 1, 
-          borderColor: 'divider',
-          bgcolor: 'background.paper',
+      {/* Input Dock */}
+      <Box
+        sx={{
+          p: 1.5,
+          borderTop: '1px solid var(--border-subtle)',
+          bgcolor: 'var(--bg-panel)',
         }}
       >
         <TextField
           fullWidth
           multiline
           maxRows={4}
+          aria-label="编辑短信内容"
           value={content}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setContent(e.target.value)}
-          placeholder="输入短信内容..."
+          placeholder="输入短报文正文..."
           disabled={sendLoading}
-          onFocus={() => { inputFocusedRef.current = true }}
-          onBlur={() => { inputFocusedRef.current = false }}
+          onFocus={() => {
+            inputFocusedRef.current = true
+          }}
+          onBlur={() => {
+            inputFocusedRef.current = false
+          }}
           onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void handleSend()
             }
@@ -505,77 +578,100 @@ export default function SMSPage() {
             input: {
               endAdornment: (
                 <InputAdornment position="end">
-                  <IconButton
-                    color="primary"
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="warning"
                     onClick={() => void handleSend()}
                     disabled={sendLoading || !content.trim()}
+                    startIcon={sendLoading ? <CircularProgress size={14} color="inherit" /> : <Send fontSize="small" />}
                   >
-                    {sendLoading ? <CircularProgress size={24} /> : <Send />}
-                  </IconButton>
+                    发送
+                  </Button>
                 </InputAdornment>
               ),
             },
           }}
         />
-        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-          {content.length} 字符 | Enter 发送，Shift+Enter 换行
+        <Typography variant="caption" color="text.disabled" sx={{ mt: 0.5, display: 'block', fontFamily: AK_FONTS.tech }}>
+          LEN: {content.length} CHARS · ENTER 发送 / SHIFT+ENTER 换行
         </Typography>
       </Box>
     </Box>
   )
 
-  // 空状态提示 JSX
   const emptyStateContent = (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 4 }}>
-      <SmsIcon sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-      <Typography variant="h6" color="text.secondary" gutterBottom>
-        选择一个对话开始聊天
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        p: 4,
+        bgcolor: 'var(--bg-canvas)',
+      }}
+    >
+      <SmsIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 1.5 }} />
+      <Typography sx={{ fontFamily: AK_FONTS.display, letterSpacing: '0.1em', color: 'text.secondary', mb: 0.5 }}>
+        SMS TRANSCEIVER // READY
       </Typography>
-      <Typography variant="body2" color="text.secondary">
-        或点击左上角 + 开始新对话
+      <Typography variant="body2" color="text.disabled" mb={2}>
+        从左侧索引选择既有号码会话，或直接新建投递目标
       </Typography>
+      <Button
+        variant="contained"
+        startIcon={<Add fontSize="small" />}
+        onClick={() => setNewChatDialogOpen(true)}
+      >
+        新建短信会话
+      </Button>
     </Box>
   )
 
   return (
-    <Box sx={{ height: 'calc(100vh - 140px)', minHeight: 500 }}>
-      <Box display="flex" alignItems="center" gap={1} mb={2}>
-        <SmsIcon color="primary" />
-        <Typography variant="h5" fontWeight={600}>
-          短信管理
-        </Typography>
-      </Box>
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100dvh - 116px)' }}>
+      <PageHeader
+        sectorCode="05 // SMS TRANSCEIVER"
+        title="短信管理"
+        subtitle="PDU 短报文实时收发与联系会话归档"
+        actions={
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<Add fontSize="small" />}
+            onClick={() => setNewChatDialogOpen(true)}
+          >
+            新建短信
+          </Button>
+        }
+      />
 
-      {/* 错误和成功提示 */}
-      <Snackbar open={!!error} autoHideDuration={4000} onClose={() => setError(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+      <Snackbar open={Boolean(error)} autoHideDuration={4000} onClose={() => setError(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
         <Alert severity="error" onClose={() => setError(null)} variant="filled">{error}</Alert>
       </Snackbar>
-      <Snackbar open={!!success} autoHideDuration={3000} onClose={() => setSuccess(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+      <Snackbar open={Boolean(success)} autoHideDuration={3000} onClose={() => setSuccess(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
         <Alert severity="success" onClose={() => setSuccess(null)} variant="filled">{success}</Alert>
       </Snackbar>
 
-      {/* 主内容区域 */}
-      <Card sx={{ height: 'calc(100% - 48px)' }}>
-        <CardContent sx={{ height: '100%', p: 0, '&:last-child': { pb: 0 } }}>
+      <Card sx={{ flex: 1, minHeight: 500, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <CardContent sx={{ flex: 1, p: 0, '&:last-child': { pb: 0 }, display: 'flex' }}>
           {isMobile ? (
-            // 移动端：对话列表或聊天详情
-            selectedConversation ? chatAreaContent : conversationListContent
+            <Box sx={{ width: '100%', flex: 1 }}>
+              {selectedConversation ? chatAreaContent : conversationListContent}
+            </Box>
           ) : (
-            // PC端：左右分栏
-            <Box display="flex" height="100%">
-              {/* 左侧：对话列表 */}
-              <Box 
-                sx={{ 
-                  width: 320, 
-                  borderRight: 1, 
-                  borderColor: 'divider',
+            <Box sx={{ display: 'flex', width: '100%', flex: 1 }}>
+              <Box
+                sx={{
+                  width: 310,
+                  borderRight: '1px solid var(--border-hairline)',
                   flexShrink: 0,
                 }}
               >
                 {conversationListContent}
               </Box>
-              {/* 右侧：聊天区域 */}
-              <Box sx={{ flex: 1 }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
                 {selectedConversation ? chatAreaContent : emptyStateContent}
               </Box>
             </Box>
@@ -583,30 +679,28 @@ export default function SMSPage() {
         </CardContent>
       </Card>
 
-      {/* 清空确认对话框 */}
       <Dialog open={clearDialogOpen} onClose={() => setClearDialogOpen(false)}>
-        <DialogTitle>确认清空</DialogTitle>
+        <DialogTitle>清空全部短报文</DialogTitle>
         <DialogContent>
-          <Typography>确定要清空所有短信记录吗？此操作不可撤销。</Typography>
+          <Typography variant="body2">确定要删除设备数据库中的全部历史短信吗？此操作无法撤销。</Typography>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setClearDialogOpen(false)}>取消</Button>
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setClearDialogOpen(false)}>取消</Button>
           <Button onClick={() => void handleClearAll()} color="error" variant="contained">确认清空</Button>
         </DialogActions>
       </Dialog>
 
-      {/* 新对话对话框 */}
       <Dialog open={newChatDialogOpen} onClose={() => setNewChatDialogOpen(false)}>
-        <DialogTitle>新建对话</DialogTitle>
-        <DialogContent>
+        <DialogTitle>新建短信会话</DialogTitle>
+        <DialogContent sx={{ minWidth: { sm: 360 } }}>
           <TextField
             autoFocus
             fullWidth
-            label="电话号码"
+            label="目标电话号码"
             value={newChatNumber}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setNewChatNumber(e.target.value)}
-            placeholder="输入收件人电话号码"
-            sx={{ mt: 1 }}
+            placeholder="例如 10001 或 +8613800000000"
+            sx={{ mt: 1, '& input': { fontFamily: AK_FONTS.tech } }}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
               if (e.key === 'Enter') {
                 handleStartNewChat()
@@ -614,9 +708,9 @@ export default function SMSPage() {
             }}
           />
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setNewChatDialogOpen(false)}>取消</Button>
-          <Button onClick={handleStartNewChat} variant="contained">开始对话</Button>
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setNewChatDialogOpen(false)}>取消</Button>
+          <Button onClick={handleStartNewChat} variant="contained" color="warning">建立会话</Button>
         </DialogActions>
       </Dialog>
     </Box>

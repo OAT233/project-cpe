@@ -2,16 +2,17 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-10 10:17:51
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:25
+ * @LastEditTime: 2026-12-06 13:03:00
  * @FilePath: /udx710-backend/frontend/src/pages/Dashboard/components/NetworkSpeed.tsx
- * @Description:
+ * @Description: PRTS throughput oscilloscope replacing @mui/x-charts (GPLv3)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
-import { Box, Card, CardContent, Typography, Stack, Chip, Paper, useTheme, type Theme } from '@mui/material'
-import { alpha } from '@/utils/theme'
+import { Box, Card, CardContent, Typography, Stack } from '@mui/material'
 import { Speed, ArrowDownward, ArrowUpward } from '@mui/icons-material'
-import { SparkLineChart } from '@mui/x-charts/SparkLineChart'
+import { TacticalScope } from '@/components/tactical/TacticalScope'
+import { StatusBadge } from '@/components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '@/styles/prtsTokens'
 import { formatBytes, formatSpeed } from '../utils'
 import { SPEED_HISTORY_MAX_POINTS, type InterfaceSpeedHistory } from '../hooks/useDashboardData'
 import type { SystemStatsResponse } from '@/api/types'
@@ -22,126 +23,115 @@ interface NetworkSpeedProps {
 }
 
 export function NetworkSpeed({ systemStats, speedHistory }: NetworkSpeedProps) {
-  const theme = useTheme<Theme>()
+  const interfaces = systemStats?.network_speed?.interfaces ?? []
 
   return (
-    <Card sx={{ height: '100%', overflow: 'hidden' }}>
+    <Card sx={{ height: '100%' }}>
       <CardContent>
-        <Box display="flex" alignItems="center" gap={1} mb={2}>
-          <Speed color="primary" />
-          <Typography variant="subtitle2" color="text.secondary">
-            实时网速
-          </Typography>
-          <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>
-            {SPEED_HISTORY_MAX_POINTS}s 趋势
-          </Typography>
+        <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
+          <Box display="flex" alignItems="center" gap={1}>
+            <Speed sx={{ fontSize: 18, color: AK_COLORS.primary }} />
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              接口吞吐示波器
+            </Typography>
+          </Box>
+          <StatusBadge label={`WINDOW ${SPEED_HISTORY_MAX_POINTS}F`} tone="normal" showDot={false} />
         </Box>
-        {systemStats?.network_speed?.interfaces && systemStats.network_speed.interfaces.length > 0 ? (
-          <Stack spacing={2}>
-            {systemStats.network_speed.interfaces.map((iface) => {
+
+        {interfaces.length > 0 ? (
+          <Stack spacing={1.5}>
+            {interfaces.map((iface) => {
               const history = speedHistory[iface.interface]
               const rxData = history?.rx || []
               const txData = history?.tx || []
-              const maxSpeed = Math.max(Math.max(...rxData, 1), Math.max(...txData, 1))
+              const maxSpeed = Math.max(Math.max(...rxData, 1024), Math.max(...txData, 1024))
 
               return (
-                <Paper
+                <Box
                   key={iface.interface}
-                  variant="outlined"
                   sx={{
-                    p: 2,
-                    overflow: 'hidden',
-                    background: (() => {
-                      const paperColor = (theme.palette.background as { paper: string }).paper
-                      return alpha(paperColor, 0.6)
-                    })(),
+                    p: 1.5,
+                    bgcolor: 'var(--bg-surface-2)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '3px',
                   }}
                 >
-                  <Box display="flex" alignItems="center" justifyContent="space-between" mb={1.5}>
-                    <Chip label={iface.interface} size="small" variant="outlined" sx={{ fontFamily: 'monospace', fontWeight: 500 }} />
-                    <Typography variant="caption" color="text.secondary">
-                      总流量 ↓ {formatBytes(iface.total_rx_bytes)} / ↑ {formatBytes(iface.total_tx_bytes)}
+                  <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1.25}>
+                    <StatusBadge label={iface.interface.toUpperCase()} tone="selected" />
+                    <Typography
+                      className="tabular-nums"
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ fontFamily: AK_FONTS.tech }}
+                    >
+                      累计 ↓ {formatBytes(iface.total_rx_bytes)} · ↑ {formatBytes(iface.total_tx_bytes)}
                     </Typography>
                   </Box>
 
-                  <Box mb={1.5}>
-                    <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
-                      <Box display="flex" alignItems="center" gap={0.5}>
-                        <ArrowDownward fontSize="small" sx={{ color: (theme.palette.success as { main: string }).main }} />
-                        <Typography variant="caption" color="text.secondary">
-                          下载
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                      gap: 1.5,
+                    }}
+                  >
+                    <Box>
+                      <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
+                        <Box display="flex" alignItems="center" gap={0.5}>
+                          <ArrowDownward sx={{ fontSize: 14, color: AK_COLORS.accentGreen }} />
+                          <Typography variant="caption" color="text.secondary">
+                            下行 RX
+                          </Typography>
+                        </Box>
+                        <Typography
+                          className="tabular-nums"
+                          sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '0.9rem', color: 'var(--fg-telemetry-lime)' }}
+                        >
+                          {formatSpeed(iface.rx_bytes_per_sec)}
                         </Typography>
                       </Box>
-                      <Typography
-                        variant="body1"
-                        fontWeight="bold"
-                        sx={{
-                          color: (theme.palette.success as { main: string }).main,
-                          fontFamily: 'monospace',
-                          minWidth: 90,
-                          textAlign: 'right',
-                        }}
-                      >
-                        {formatSpeed(iface.rx_bytes_per_sec)}
-                      </Typography>
+                      <TacticalScope
+                        data={rxData}
+                        color={AK_COLORS.accentGreen}
+                        height={44}
+                        minDomain={0}
+                        maxDomain={maxSpeed * 1.1}
+                        ariaLabel={`${iface.interface} 下行速率趋势`}
+                      />
                     </Box>
-                    {rxData.length > 1 && (
-                      <Box sx={{ height: 40, width: '100%' }}>
-                        <SparkLineChart
-                          data={rxData}
-                          height={40}
-                          area
-                          curve="natural"
-                          color={(theme.palette.success as { main: string }).main}
-                          yAxis={{ min: 0, max: maxSpeed * 1.1 }}
-                          margin={{ top: 2, bottom: 2, left: 0, right: 0 }}
-                        />
-                      </Box>
-                    )}
-                  </Box>
 
-                  <Box>
-                    <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
-                      <Box display="flex" alignItems="center" gap={0.5}>
-                        <ArrowUpward fontSize="small" sx={{ color: (theme.palette.primary as { main: string }).main }} />
-                        <Typography variant="caption" color="text.secondary">
-                          上传
+                    <Box>
+                      <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
+                        <Box display="flex" alignItems="center" gap={0.5}>
+                          <ArrowUpward sx={{ fontSize: 14, color: AK_COLORS.primary }} />
+                          <Typography variant="caption" color="text.secondary">
+                            上行 TX
+                          </Typography>
+                        </Box>
+                        <Typography
+                          className="tabular-nums"
+                          sx={{ fontFamily: AK_FONTS.tech, fontWeight: 700, fontSize: '0.9rem', color: 'var(--fg-telemetry-cyan)' }}
+                        >
+                          {formatSpeed(iface.tx_bytes_per_sec)}
                         </Typography>
                       </Box>
-                      <Typography
-                        variant="body1"
-                        fontWeight="bold"
-                        sx={{
-                          color: (theme.palette.primary as { main: string }).main,
-                          fontFamily: 'monospace',
-                          minWidth: 90,
-                          textAlign: 'right',
-                        }}
-                      >
-                        {formatSpeed(iface.tx_bytes_per_sec)}
-                      </Typography>
+                      <TacticalScope
+                        data={txData}
+                        color={AK_COLORS.primary}
+                        height={44}
+                        minDomain={0}
+                        maxDomain={maxSpeed * 1.1}
+                        ariaLabel={`${iface.interface} 上行速率趋势`}
+                      />
                     </Box>
-                    {txData.length > 1 && (
-                      <Box sx={{ height: 40, width: '100%' }}>
-                        <SparkLineChart
-                          data={txData}
-                          height={40}
-                          area
-                          curve="natural"
-                          color={(theme.palette.primary as { main: string }).main}
-                          yAxis={{ min: 0, max: maxSpeed * 1.1 }}
-                          margin={{ top: 2, bottom: 2, left: 0, right: 0 }}
-                        />
-                      </Box>
-                    )}
                   </Box>
-                </Paper>
+                </Box>
               )
             })}
           </Stack>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            暂无数据
+            同步接口流量遥测中...
           </Typography>
         )}
       </CardContent>

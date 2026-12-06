@@ -2,26 +2,25 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-11-22 10:30:41
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2026-04-18 20:15:00
+ * @LastEditTime: 2026-12-06 12:55:00
  * @FilePath: /udx710-backend/frontend/src/components/Layout/MainLayout.tsx
- * @Description:
+ * @Description: Main PRTS terminal shell (Modified 2026-12-06: fixed mobile drawer sync, dynamic route title, skip-link)
  *
  * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Box, type Theme, useMediaQuery, useTheme } from '@mui/material'
 
 import { api } from '../../api'
 import { RefreshContext } from '../../contexts/RefreshContext'
 import { usePageVisibility } from '../../hooks/useAdaptivePolling'
+import { getRouteMeta } from '../../styles/prtsTokens'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
 
 const DRAWER_WIDTH = 240
 const DEFAULT_REFRESH_INTERVAL = 5000
-// Keep the heartbeat comfortably below the backend timeout floor so 1s/3s polling
-// does not drift onto the timeout boundary.
 const HEARTBEAT_MIN_INTERVAL = 5000
 const HIDDEN_HEARTBEAT_MIN_INTERVAL = 30000
 
@@ -39,6 +38,7 @@ function getHeartbeatInterval(refreshInterval: number, isPageVisible: boolean) {
 
 export default function MainLayout() {
   const theme = useTheme<Theme>()
+  const location = useLocation()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
   const isPageVisible = usePageVisibility()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -46,6 +46,13 @@ export default function MainLayout() {
   const [refreshInterval, setRefreshIntervalState] = useState(DEFAULT_REFRESH_INTERVAL)
   const [refreshKey, setRefreshKey] = useState(0)
   const refreshRequestIdRef = useRef(0)
+
+  const routeMeta = getRouteMeta(location.pathname)
+
+  // Sync document title per route
+  useEffect(() => {
+    document.title = `${routeMeta.label} · PRTS // UDX710`
+  }, [routeMeta.label])
 
   useEffect(() => {
     let cancelled = false
@@ -118,62 +125,60 @@ export default function MainLayout() {
     void api
       .setRefreshConfig(interval)
       .then((response) => {
-        if (refreshRequestIdRef.current !== requestId) {
+        if (requestId !== refreshRequestIdRef.current) {
           return
         }
-
         if (response.status === 'ok' && response.data) {
           setRefreshIntervalState(response.data.interval_ms)
           return
         }
-
         setRefreshIntervalState(previousInterval)
-        console.warn('保存刷新设置失败:', response.message)
       })
       .catch((error) => {
-        if (refreshRequestIdRef.current === requestId) {
-          setRefreshIntervalState(previousInterval)
+        if (requestId !== refreshRequestIdRef.current) {
+          return
         }
         console.warn('保存刷新设置失败:', error)
+        setRefreshIntervalState(previousInterval)
       })
   }
 
+  const currentDrawerWidth = isMobile ? 0 : desktopOpen ? DRAWER_WIDTH : 0
+
   return (
-    <RefreshContext.Provider
-      value={{ refreshInterval, setRefreshInterval, refreshKey, triggerRefresh }}
-    >
-      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+    <RefreshContext.Provider value={{ refreshInterval, setRefreshInterval, refreshKey, triggerRefresh }}>
+      <a href="#main-content" className="visually-hidden skip-link">
+        跳至主内容区
+      </a>
+      <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
         <TopBar
-          drawerWidth={desktopOpen ? DRAWER_WIDTH : 0}
+          drawerWidth={currentDrawerWidth}
           onMenuClick={handleDrawerToggle}
           refreshInterval={refreshInterval}
           onRefreshIntervalChange={setRefreshInterval}
+          routeMeta={routeMeta}
         />
 
         <Sidebar
           drawerWidth={DRAWER_WIDTH}
           mobileOpen={mobileOpen}
           desktopOpen={desktopOpen}
-          onClose={handleDrawerToggle}
+          onClose={() => setMobileOpen(false)}
           isMobile={isMobile}
         />
 
         <Box
           component="main"
+          id="main-content"
+          tabIndex={-1}
+          className="ak-tactical-grid"
           sx={{
             flexGrow: 1,
-            p: { xs: 2, sm: 3 },
-            width: {
-              xs: '100%',
-              sm: desktopOpen ? `calc(100% - ${DRAWER_WIDTH}px)` : '100%',
-            },
-            mt: { xs: 7, sm: 8 },
-            minHeight: '100vh',
-            backgroundColor: 'background.default',
-            transition: theme.transitions.create(['width', 'margin'], {
-              easing: theme.transitions.easing.sharp,
-              duration: theme.transitions.duration.leavingScreen,
-            }),
+            minWidth: 0,
+            p: { xs: 1.5, sm: 2.5, md: 3 },
+            width: { xs: '100%', sm: `calc(100% - ${currentDrawerWidth}px)` },
+            mt: { xs: '56px', sm: '60px' },
+            outline: 'none',
           }}
         >
           <Outlet />

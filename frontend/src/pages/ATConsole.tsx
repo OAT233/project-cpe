@@ -2,11 +2,11 @@
  * @Author: 1orz cloudorzi@gmail.com
  * @Date: 2025-12-03 13:58:02
  * @LastEditors: 1orz cloudorzi@gmail.com
- * @LastEditTime: 2025-12-13 12:44:49
+ * @LastEditTime: 2026-12-06 13:09:00
  * @FilePath: /udx710-backend/frontend/src/pages/ATConsole.tsx
- * @Description: 
- * 
- * Copyright (c) 2025 by 1orz, All Rights Reserved. 
+ * @Description: PRTS AT Command Bus (Modified 2026-12-06: Enter-to-send, deduplicated IMEI tool button)
+ *
+ * Copyright (c) 2025 by 1orz, All Rights Reserved.
  */
 import { useState, useRef, useEffect, type ChangeEvent } from 'react'
 import {
@@ -15,16 +15,14 @@ import {
   Paper,
   TextField,
   Button,
-  Chip,
   Alert,
   Divider,
   IconButton,
   Tooltip,
   Collapse,
-  type Theme,
+  Stack,
 } from '@mui/material'
 import {
-  Computer,
   ContentCopy,
   Fingerprint,
   Send,
@@ -32,6 +30,9 @@ import {
 } from '@mui/icons-material'
 import { api } from '../api'
 import ErrorSnackbar from '../components/ErrorSnackbar'
+import { PageHeader } from '../components/tactical/PageHeader'
+import { StatusBadge } from '../components/tactical/StatusBadge'
+import { AK_COLORS, AK_FONTS } from '../styles/prtsTokens'
 
 interface CommandHistory {
   command: string
@@ -40,14 +41,14 @@ interface CommandHistory {
   success: boolean
 }
 
-// 常用 AT 指令
 const QUICK_COMMANDS = [
-  { label: 'IMEI', cmd: 'AT+CGSN', desc: '查询设备 IMEI' },
-  { label: 'ICCID', cmd: 'AT+CCID', desc: '查询 SIM 卡 ICCID' },
-  { label: 'IMSI', cmd: 'AT+CIMI', desc: '查询 IMSI' },
-  { label: '信号质量', cmd: 'AT+CSQ', desc: '查询信号强度' },
-  { label: '网络注册', cmd: 'AT+CREG?', desc: '查询网络注册状态' },
-  { label: '运营商', cmd: 'AT+COPS?', desc: '查询当前运营商' },
+  { label: '查询 IMEI', cmd: 'AT+CGSN', desc: '查询设备 IMEI (AT+CGSN)' },
+  { label: '查询 ICCID', cmd: 'AT+CCID', desc: '查询 SIM 卡 ICCID (AT+CCID)' },
+  { label: '查询 IMSI', cmd: 'AT+CIMI', desc: '查询 IMSI (AT+CIMI)' },
+  { label: '信号质量', cmd: 'AT+CSQ', desc: '查询信号强度 (AT+CSQ)' },
+  { label: '注册状态', cmd: 'AT+CREG?', desc: '查询网络注册状态 (AT+CREG?)' },
+  { label: '当前运营商', cmd: 'AT+COPS?', desc: '查询驻留运营商 (AT+COPS?)' },
+  { label: '5G 签约速率', cmd: 'AT+C5GQOSRDP', desc: '查询 5G QoS 速率参数' },
 ]
 
 export default function ATConsolePage() {
@@ -55,28 +56,24 @@ export default function ATConsolePage() {
   const [history, setHistory] = useState<CommandHistory[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [showImeiPanel, setShowImeiPanel] = useState(false)
   const responseEndRef = useRef<HTMLDivElement>(null)
-  
-  // IMEI 管理状态
+
   const [currentImei, setCurrentImei] = useState('')
   const [imeiLoading, setImeiLoading] = useState(false)
 
-  // 自动滚动到底部
   useEffect(() => {
     responseEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [history])
 
-  // 初始加载：获取当前 IMEI
   useEffect(() => {
     void fetchCurrentImei()
   }, [])
 
-  // 获取当前 IMEI
   const fetchCurrentImei = async () => {
     setImeiLoading(true)
     try {
       const response = await api.sendAtCommand('AT+SPIMEI?')
-      // 从响应中提取 IMEI（格式通常是 +SPIMEI: "123456789012345"）
       const match = response.match(/["']?(\d{15})["']?/)
       if (match) {
         setCurrentImei(match[1])
@@ -88,26 +85,25 @@ export default function ATConsolePage() {
     }
   }
 
-  // 发送 AT 指令的实际逻辑
   const sendCommand = async (cmd?: string) => {
-    const commandToSend = cmd || command
-    if (!commandToSend.trim()) return
+    const commandToSend = (cmd ?? command).trim()
+    if (!commandToSend) return
 
     setLoading(true)
     setError(null)
 
     try {
       const response = await api.sendAtCommand(commandToSend)
-      
       const newEntry: CommandHistory = {
         command: commandToSend,
         response,
         timestamp: new Date(),
         success: !response.toLowerCase().includes('error'),
       }
-
       setHistory((prev) => [...prev, newEntry])
-      setCommand('')
+      if (!cmd) {
+        setCommand('')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -115,190 +111,202 @@ export default function ATConsolePage() {
     }
   }
 
-  // 发送 AT 指令（按钮点击处理）
-  const handleSendCommand = () => {
-    void sendCommand()
-  }
-
-  // 快捷指令按钮点击
-  const handleQuickCommand = (cmd: string) => {
-    void sendCommand(cmd)
-  }
-
-  // 清空历史
-  const handleClearHistory = () => {
-    setHistory([])
-  }
-
-  // 复制响应
-  const handleCopyResponse = (text: string) => {
-    void navigator.clipboard.writeText(text)
-  }
-
-  // 键盘事件处理
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && e.ctrlKey) {
-      handleSendCommand()
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void sendCommand()
     }
   }
 
-  // 提交修改 IMEI
   const handleSubmitImei = async () => {
-    if (currentImei.trim().length !== 15) {
-      setError('IMEI 必须是 15 位数字')
+    const trimmed = currentImei.trim()
+    if (trimmed.length !== 15 || !/^\d+$/.test(trimmed)) {
+      setError('IMEI 必须为 15 位纯数字')
       return
     }
-    
-    if (!/^\d+$/.test(currentImei.trim())) {
-      setError('IMEI 只能包含数字')
-      return
-    }
-    
-    const cmd = `AT+SPIMEI=0,"${currentImei.trim()}"`
-    await sendCommand(cmd)
-    
-    // 等待一下再重新获取，确认修改成功
+    await sendCommand(`AT+SPIMEI=0,"${trimmed}"`)
     setTimeout(() => {
       void fetchCurrentImei()
     }, 1000)
   }
 
-  const [showImeiPanel, setShowImeiPanel] = useState(false)
-
   return (
-    <Box sx={{ height: { md: 'calc(100vh - 100px)' }, display: 'flex', flexDirection: 'column' }}>
-      {/* 错误提示 Snackbar */}
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100dvh - 116px)' }}>
       <ErrorSnackbar error={error} onClose={() => setError(null)} />
 
-      {/* 顶部：标题栏 + 清空按钮 */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-        <Box display="flex" alignItems="center" gap={1}>
-          <Computer fontSize="small" color="primary" />
-          <Typography variant="subtitle1" fontWeight={600}>AT 控制台</Typography>
-          {history.length > 0 && (
-            <Chip label={history.length} size="small" color="primary" variant="outlined" />
-          )}
-        </Box>
-        <Box display="flex" gap={1}>
-          <Button
-            variant="text"
-            size="small"
-            onClick={handleClearHistory}
-            disabled={history.length === 0}
-            startIcon={<Delete />}
-            color="error"
-          >
-            清空
-          </Button>
-        </Box>
-      </Box>
+      <PageHeader
+        sectorCode="09 // AT COMMAND BUS"
+        title="AT 控制台"
+        subtitle="直通 ofono 基带串口指令总线（按 Enter 直接发送指令）"
+        actions={
+          <>
+            <StatusBadge label={`LOGS: ${history.length}`} tone="normal" showDot={false} />
+            <Button
+              size="small"
+              variant="outlined"
+              color="warning"
+              startIcon={<Fingerprint fontSize="small" />}
+              onClick={() => setShowImeiPanel(!showImeiPanel)}
+            >
+              {showImeiPanel ? '收起串号工具' : 'IMEI 读写工具'}
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              color="error"
+              startIcon={<Delete fontSize="small" />}
+              onClick={() => setHistory([])}
+              disabled={history.length === 0}
+            >
+              清空记录
+            </Button>
+          </>
+        }
+      />
 
-      {/* 中部：执行历史（输出区） - 占据剩余空间 */}
-      <Paper 
-        sx={{ 
-          flex: 1, 
-          mb: 1.5, 
-          overflow: 'hidden',
+      {/* Collapsible IMEI Maintenance Drawer */}
+      <Collapse in={showImeiPanel}>
+        <Paper
+          sx={{
+            p: 2,
+            mb: 2,
+            bgcolor: 'var(--bg-panel)',
+            border: `1px solid ${AK_COLORS.upgradeOrange}`,
+            borderRadius: '5px 5px 0 0',
+          }}
+        >
+          <Alert severity="warning" sx={{ mb: 1.5 }}>
+            请仅在合法合规的模块维修测试场景下使用串号恢复功能（需严格满足 15 位数字校验）。
+          </Alert>
+          <Box display="flex" gap={1.25} flexWrap="wrap" alignItems="flex-start">
+            <TextField
+              label="15 位设备 IMEI"
+              value={currentImei}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                setCurrentImei(e.target.value.replace(/\D/g, '').slice(0, 15))
+              }}
+              placeholder="860000000000000"
+              disabled={imeiLoading}
+              size="small"
+              inputProps={{ maxLength: 15, inputMode: 'numeric' }}
+              helperText={`已输入 ${currentImei.length} / 15 位`}
+              sx={{
+                flex: '1 1 240px',
+                '& input': { fontFamily: AK_FONTS.tech, fontSize: '0.95rem', letterSpacing: '0.05em' },
+              }}
+            />
+            <Button
+              variant="contained"
+              color="warning"
+              onClick={() => void handleSubmitImei()}
+              disabled={loading || imeiLoading || currentImei.length !== 15}
+              sx={{ height: 40 }}
+            >
+              写入 AT+SPIMEI
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => void fetchCurrentImei()}
+              disabled={loading || imeiLoading}
+              sx={{ height: 40 }}
+            >
+              重新读取
+            </Button>
+          </Box>
+        </Paper>
+      </Collapse>
+
+      {/* Command Output Stream */}
+      <Paper
+        sx={{
+          flex: 1,
+          mb: 2,
+          minHeight: { xs: 260, md: 360 },
+          maxHeight: { md: 'calc(100dvh - 340px)' },
           display: 'flex',
           flexDirection: 'column',
-          minHeight: { xs: 200, md: 300 },
+          bgcolor: '#141516',
+          border: '1px solid var(--border-hairline)',
+          borderTop: `2px solid ${AK_COLORS.primary}`,
+          overflow: 'hidden',
         }}
       >
         {history.length === 0 ? (
-          <Box 
-            sx={{ 
-              flex: 1,
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              bgcolor: (theme: Theme) => theme.palette.mode === 'dark' ? '#1e1e1e' : '#f8f9fa',
-            }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              点击快捷指令或输入自定义指令开始
-            </Typography>
-          </Box>
-        ) : (
           <Box
             sx={{
               flex: 1,
-              overflowY: 'auto',
-              backgroundColor: (theme: Theme) => theme.palette.mode === 'dark' ? '#1e1e1e' : '#1a1a2e',
-              p: 1.5,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 1,
+              p: 3,
             }}
           >
+            <Typography sx={{ fontFamily: AK_FONTS.display, color: AK_COLORS.inkSoft, letterSpacing: '0.12em' }}>
+              AT SERIAL BUS // STANDBY
+            </Typography>
+            <Typography variant="body2" sx={{ color: AK_COLORS.inkDisabled }}>
+              点击下方预设指令或在输入框键入自定义 AT 命令并按 Enter 执行
+            </Typography>
+          </Box>
+        ) : (
+          <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
             {history.map((entry, idx) => (
-              <Box key={idx} mb={1.5}>
-                {/* 指令头部 */}
+              <Box key={idx} mb={1.75}>
                 <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.5}>
-                  <Box display="flex" alignItems="center" gap={0.5} flexWrap="wrap">
-                    <Chip
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <StatusBadge
                       label={entry.timestamp.toLocaleTimeString()}
-                      size="small"
-                      sx={{
-                        backgroundColor: '#2d2d2d',
-                        color: '#888',
-                        fontFamily: 'monospace',
-                        fontSize: '0.65rem',
-                        height: 18,
-                      }}
+                      tone="off"
+                      showDot={false}
                     />
-                    <Chip
-                      label={entry.success ? 'OK' : 'ERR'}
-                      size="small"
-                      color={entry.success ? 'success' : 'error'}
-                      sx={{ fontFamily: 'monospace', fontSize: '0.65rem', height: 18 }}
+                    <StatusBadge
+                      label={entry.success ? 'OK' : 'ERROR'}
+                      tone={entry.success ? 'on' : 'danger'}
                     />
-                  </Box>
-                  <IconButton
-                    size="small"
-                    onClick={() => handleCopyResponse(entry.response)}
-                    sx={{ color: '#888', p: 0.25 }}
-                  >
-                    <ContentCopy sx={{ fontSize: 14 }} />
-                  </IconButton>
+                  </Stack>
+                  <Tooltip title="复制响应文本">
+                    <IconButton
+                      size="small"
+                      aria-label="复制 AT 响应"
+                      onClick={() => void navigator.clipboard.writeText(entry.response)}
+                      sx={{ color: AK_COLORS.inkDisabled }}
+                    >
+                      <ContentCopy sx={{ fontSize: 14 }} />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
 
-                {/* 指令 */}
                 <Box
                   sx={{
-                    backgroundColor: '#2d2d2d',
-                    borderRadius: 0.5,
-                    px: 1,
+                    bgcolor: '#1B1B1B',
+                    border: '1px solid #313131',
+                    px: 1.25,
                     py: 0.5,
                     mb: 0.5,
                   }}
                 >
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      fontFamily: 'monospace',
-                      color: '#4fc3f7',
-                      fontSize: '0.8rem',
-                    }}
-                  >
-                    $ {entry.command}
+                  <Typography sx={{ fontFamily: AK_FONTS.tech, color: AK_COLORS.currencyBlue, fontSize: '0.85rem' }}>
+                    &gt; {entry.command}
                   </Typography>
                 </Box>
 
-                {/* 响应 */}
                 <Box
                   sx={{
-                    backgroundColor: '#0d1117',
-                    borderRadius: 0.5,
-                    px: 1,
-                    py: 0.5,
-                    borderLeft: `2px solid ${entry.success ? '#4caf50' : '#f44336'}`,
+                    bgcolor: '#0B0C0D',
+                    px: 1.25,
+                    py: 0.75,
+                    borderLeft: `3px solid ${entry.success ? AK_COLORS.accentGreen : AK_COLORS.dangerRed}`,
                   }}
                 >
                   <Typography
-                    variant="caption"
                     component="pre"
                     sx={{
-                      fontFamily: 'monospace',
-                      color: entry.success ? '#a5d6a7' : '#ef9a9a',
-                      fontSize: '0.75rem',
-                      margin: 0,
+                      m: 0,
+                      fontFamily: AK_FONTS.tech,
+                      color: entry.success ? AK_COLORS.inkLight1 : '#FF808B',
+                      fontSize: '0.8rem',
                       whiteSpace: 'pre-wrap',
                       wordBreak: 'break-all',
                     }}
@@ -307,7 +315,7 @@ export default function ATConsolePage() {
                   </Typography>
                 </Box>
 
-                {idx < history.length - 1 && <Divider sx={{ mt: 1, borderColor: '#333' }} />}
+                {idx < history.length - 1 && <Divider sx={{ mt: 1.5, borderColor: '#242424' }} />}
               </Box>
             ))}
             <div ref={responseEndRef} />
@@ -315,110 +323,58 @@ export default function ATConsolePage() {
         )}
       </Paper>
 
-      {/* 底部：输入区 */}
-      <Paper sx={{ p: 1.5 }}>
-        {/* 快捷指令 */}
-        <Box display="flex" flexWrap="wrap" gap={0.5} mb={1.5}>
-          {QUICK_COMMANDS.map((item, idx) => (
-            <Tooltip key={idx} title={`${item.cmd} - ${item.desc}`} placement="top">
-              <Chip
-                label={item.label}
-                onClick={() => handleQuickCommand(item.cmd)}
-                color="primary"
-                variant="outlined"
+      {/* Command Input Dock */}
+      <Paper
+        sx={{
+          p: 2,
+          bgcolor: 'var(--bg-panel)',
+          border: '1px solid var(--border-hairline)',
+        }}
+      >
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap mb={1.5}>
+          {QUICK_COMMANDS.map((item) => (
+            <Tooltip key={item.cmd} title={item.desc} placement="top">
+              <Button
                 size="small"
-                clickable
+                variant="outlined"
+                onClick={() => void sendCommand(item.cmd)}
                 disabled={loading}
-              />
+                sx={{ fontFamily: AK_FONTS.cjk, fontSize: '0.75rem', minHeight: 28, py: 0.25, px: 1.25 }}
+              >
+                {item.label}
+              </Button>
             </Tooltip>
           ))}
-          {/* IMEI 按钮 */}
-          <Chip
-            icon={<Fingerprint />}
-            label="IMEI"
-            onClick={() => setShowImeiPanel(!showImeiPanel)}
-            color={showImeiPanel ? 'warning' : 'default'}
-            variant={showImeiPanel ? 'filled' : 'outlined'}
-            size="small"
-            clickable
-          />
-        </Box>
+        </Stack>
 
-        {/* IMEI 管理面板（折叠） */}
-        <Collapse in={showImeiPanel}>
-          <Box sx={{ mb: 1.5, p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
-            <Alert severity="warning" sx={{ mb: 1, py: 0 }}>
-              <Typography variant="caption">IMEI 必须是 15 位数字</Typography>
-            </Alert>
-            <Box display="flex" gap={1} flexWrap="wrap" alignItems="center">
-              <TextField
-                label="IMEI"
-                value={currentImei}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                  const value = e.target.value.replace(/\D/g, '').slice(0, 15)
-                  setCurrentImei(value)
-                }}
-                placeholder="867164060028129"
-                disabled={imeiLoading}
-                size="small"
-                inputProps={{ maxLength: 15, pattern: '[0-9]*' }}
-                sx={{
-                  flex: 1,
-                  minWidth: 180,
-                  '& input': { fontFamily: 'monospace', fontSize: '0.85rem' },
-                }}
-                helperText={`${currentImei.length}/15`}
-              />
-              <Button
-                variant="contained"
-                color="warning"
-                size="small"
-                onClick={() => void handleSubmitImei()}
-                disabled={loading || imeiLoading || currentImei.length !== 15}
-              >
-                {loading ? '...' : '写入'}
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => void fetchCurrentImei()}
-                disabled={loading || imeiLoading}
-              >
-                {imeiLoading ? '...' : '读取'}
-              </Button>
-            </Box>
-          </Box>
-        </Collapse>
-
-        {/* 自定义指令输入 */}
-        <Box display="flex" gap={1} alignItems="flex-end">
+        <Box display="flex" gap={1} alignItems="stretch">
           <TextField
             fullWidth
+            aria-label="输入 AT 指令"
             value={command}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setCommand(e.target.value)}
-            onKeyDown={handleKeyPress}
-            placeholder="输入 AT 指令，如: AT+CGSN (Ctrl+Enter 发送)"
+            onKeyDown={handleKeyDown}
+            placeholder="输入 AT 指令，例如 AT+CGSN（按 Enter 立即发送）"
             disabled={loading}
-            variant="outlined"
             size="small"
             sx={{
               '& input': {
-                fontFamily: 'monospace',
-                fontSize: '0.9rem',
+                fontFamily: AK_FONTS.tech,
+                fontSize: '0.92rem',
               },
             }}
           />
           <Button
             variant="contained"
-            onClick={handleSendCommand}
+            onClick={() => void sendCommand()}
             disabled={loading || !command.trim()}
-            sx={{ minWidth: 80, height: 40 }}
+            startIcon={<Send fontSize="small" />}
+            sx={{ px: 2.5 }}
           >
-            {loading ? '...' : <Send />}
+            {loading ? '执行中' : '发送指令'}
           </Button>
         </Box>
       </Paper>
     </Box>
   )
 }
-
