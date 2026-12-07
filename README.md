@@ -1,5 +1,7 @@
 # UDX710 后台管理系统
 
+> **Fork 修改说明（2026-12-06）**：本仓库 Fork 自 [`1orz/project-cpe`](https://github.com/1orz/project-cpe)（沿用 GPLv3 协议），**仅对前端（`frontend/`）进行修改**，Rust 后端与底层控制逻辑保持上游原版不变。主要前端改动包括：依据 [`DESIGN.md`](./DESIGN.md) 重构 PRTS 战术终端风格 Web UI、新增 60 采样点 5G/LTE 射频（RSRP/SINR）与接口吞吐示波器、基站表一键锁小区/锁频段、修复多处交互与无障碍问题，并精简未使用的前端依赖。
+
 这是一个为市面上成品 5G CPE 设备开发的高级后台管理系统项目。本项目旨在为现有的 5G CPE 设备提供更多高级功能和可玩性，让用户能够更好地控制和定制他们的 5G CPE 设备。
 
 基于 Rust + Axum + zbus 的 5G/LTE 调制解调器后端服务，通过 ofono D-Bus 接口控制。
